@@ -80,8 +80,12 @@ def _dist_m(a, b):
 
 def find_duplicate(l, pool):
     """Stejný byt na jiném portálu: stejná dispozice, plocha ±3 m², nájem ±1 500 Kč, do 300 m."""
+    rank = {s.NAME: i for i, s in enumerate(SOURCES)}
     for o in pool:
         if o["source"] == l["source"] or o.get("dup_of") or o["id"] == l["id"]:
+            continue
+        # hlavní karta je vždy z portálu, který je v SOURCES dřív (Sreality > Bezrealitky > …)
+        if rank.get(o["source"], 99) >= rank.get(l["source"], 99):
             continue
         if o.get("disposition") != l.get("disposition"):
             continue
@@ -234,6 +238,7 @@ def run_source(src, pool, now):
                 continue
             l = build_listing(src, sid, basics[sid], src.fetch_detail(sid, basics[sid]))
             if l:
+                l["dup_of"] = find_duplicate(l, pool)
                 redo.append(l)
         if redo:
             upsert(redo)
