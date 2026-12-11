@@ -18,58 +18,135 @@
   const NAMES = { "sebikend@gmail.com": "Sebastian", "ldobsickova@gmail.com": "Lucka" };
   // ===========================================
 </script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  :root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1b;--mute:#6b6a66;--line:#e4e2dc;--acc:#1f6f5c;
-        --green:#2e7d32;--red:#c62828;--amber:#b7791f;--r:14px}
+  :root{
+    --bg:#f3eee5; --paper:#fffdf9; --ink:#1e2a24; --mute:#6e7370; --line:#e6dfd3;
+    --acc:#2f5d50; --acc-soft:#e2ece7; --terra:#c4643a; --terra-soft:#f8e6dc;
+    --green:#2e7d4f; --green-soft:#e1f1e6; --red:#b8433a; --red-soft:#f8e3e0; --amber:#a9741b; --amber-soft:#f7ecd5;
+    --r:18px; --shadow:0 1px 2px rgba(30,42,36,.06), 0 8px 24px rgba(30,42,36,.07);
+  }
   *{box-sizing:border-box}
-  body{margin:0;font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-  header{position:sticky;top:0;z-index:1000;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 12px}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;font:15px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);
+       background-image:radial-gradient(circle at 15% -10%,#fbf7f0 0,transparent 45%),radial-gradient(circle at 110% 10%,#e9efe9 0,transparent 40%)}
+  button,select,input,textarea{font:inherit;color:inherit}
+  a{color:var(--acc);text-underline-offset:3px}
+
+  /* ---------- hlavička ---------- */
+  header{position:sticky;top:0;z-index:1000;padding:12px 14px 10px;
+         background:rgba(243,238,229,.82);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);
+         border-bottom:1px solid rgba(30,42,36,.07)}
+  .wrap{max-width:1240px;margin:0 auto}
   .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  h1{font-size:17px;margin:0;letter-spacing:.3px}
-  h1 small{font-weight:400;color:var(--mute)}
-  button,select,input{font:inherit}
-  .btn{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;cursor:pointer}
-  .btn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
   .grow{flex:1}
-  #filters{display:none;margin-top:10px;padding:10px;background:#fff;border:1px solid var(--line);border-radius:var(--r)}
-  #filters.open{display:block}
-  #filters label{display:inline-flex;gap:4px;align-items:center;margin:4px 10px 4px 0}
-  #filters .grp{margin-bottom:8px}
-  #filters .grp b{display:block;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px}
-  input[type=number]{width:90px;padding:5px;border:1px solid var(--line);border-radius:8px}
-  select{padding:6px;border:1px solid var(--line);border-radius:999px;background:#fff}
-  main{padding:12px;max-width:1200px;margin:0 auto}
-  #list{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column;scroll-margin-top:120px}
-  .card.hl{outline:3px solid var(--acc)}
-  .card.dim{opacity:.55}
-  .pics{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;aspect-ratio:4/3;background:#ddd}
+  .brand{font-family:Fraunces,Georgia,serif;font-weight:700;font-size:22px;letter-spacing:-.3px;margin:0;display:flex;align-items:baseline;gap:8px}
+  .brand .dot{width:10px;height:10px;border-radius:50%;background:var(--terra);display:inline-block;transform:translateY(-2px)}
+  .brand em{font-style:normal;color:var(--acc)}
+  .count{font-family:Inter,sans-serif;font-weight:500;font-size:13px;color:var(--mute)}
+  .btn{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:8px 14px;cursor:pointer;
+       font-weight:500;font-size:14px;transition:background .15s,border-color .15s,transform .1s;white-space:nowrap}
+  .btn:hover{border-color:#cfc6b6}
+  .btn:active{transform:scale(.97)}
+  .btn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+  .btn.icon{padding:8px 11px}
+  select{appearance:none;-webkit-appearance:none;border:1px solid var(--line);background:var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%236e7370' fill='none' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 12px center;
+         border-radius:999px;padding:8px 32px 8px 14px;font-weight:500;font-size:14px;cursor:pointer}
+
+  /* ---------- filtry ---------- */
+  #filters{display:none;margin-top:12px;padding:16px;background:var(--paper);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);
+           max-height:70vh;overflow:auto}
+  #filters.open{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  .grp h3{margin:0 0 8px;font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--mute)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{position:relative;cursor:pointer;user-select:none}
+  .chip input{position:absolute;opacity:0;pointer-events:none}
+  .chip span{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:14px;font-weight:500;transition:all .15s}
+  .chip input:checked + span{background:var(--acc);border-color:var(--acc);color:#fff}
+  .chip input:focus-visible + span{outline:2px solid var(--terra);outline-offset:2px}
+  .slider{margin-bottom:12px}
+  .slider .lbl{display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px}
+  .slider .lbl b{font-weight:600;color:var(--acc);font-variant-numeric:tabular-nums}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:transparent;cursor:pointer}
+  input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:99px;background:linear-gradient(to right,var(--acc) var(--p,50%),#e3dccf var(--p,50%))}
+  input[type=range]::-moz-range-track{height:6px;border-radius:99px;background:#e3dccf}
+  input[type=range]::-moz-range-progress{height:6px;border-radius:99px;background:var(--acc)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:#fff;border:3px solid var(--acc);margin-top:-9px;box-shadow:0 2px 6px rgba(0,0,0,.15)}
+  input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid var(--acc);box-shadow:0 2px 6px rgba(0,0,0,.15)}
+  .scale{display:flex;justify-content:space-between;font-size:11px;color:var(--mute);margin-top:-2px}
+  .switch{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;font-size:14px;cursor:pointer;border-bottom:1px dashed var(--line)}
+  .switch:last-child{border-bottom:0}
+  .switch input{appearance:none;-webkit-appearance:none;width:40px;height:24px;border-radius:99px;background:#ddd5c7;position:relative;cursor:pointer;transition:background .15s;flex:none}
+  .switch input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+  .switch input:checked{background:var(--acc)}
+  .switch input:checked::after{left:19px}
+  .fbar{grid-column:1/-1;display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap}
+
+  /* ---------- seznam ---------- */
+  main{padding:16px 14px 60px}
+  #list{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+  .card{background:var(--paper);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow);
+        border:1px solid rgba(30,42,36,.05);scroll-margin-top:140px;transition:transform .2s,box-shadow .2s}
+  @media (hover:hover){.card:hover{transform:translateY(-3px);box-shadow:0 2px 4px rgba(30,42,36,.06),0 16px 36px rgba(30,42,36,.11)}}
+  .card.hl{outline:3px solid var(--terra);outline-offset:2px}
+  .card.dim{opacity:.5;filter:grayscale(.4)}
+  .media{position:relative}
+  .pics{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;aspect-ratio:4/3;background:#e8e2d6;scrollbar-width:none}
+  .pics::-webkit-scrollbar{display:none}
   .pics img{flex:0 0 100%;width:100%;height:100%;object-fit:cover;scroll-snap-align:start}
-  .body{padding:12px;display:flex;flex-direction:column;gap:6px}
-  .price{font-size:22px;font-weight:700}
+  .badge{position:absolute;left:12px;bottom:12px;background:rgba(255,253,249,.95);border-radius:12px;padding:6px 11px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
+  .badge .price{font-family:Fraunces,Georgia,serif;font-weight:700;font-size:22px;line-height:1.1;letter-spacing:-.3px}
+  .badge .price small{font-family:Inter,sans-serif;font-size:12px;font-weight:500;color:var(--mute)}
+  .commb{position:absolute;right:12px;top:12px}
+  .npics{position:absolute;right:12px;bottom:12px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;padding:3px 8px;border-radius:99px}
+  .body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px}
+  .title{font-weight:600;font-size:16px}
+  .title span{color:var(--mute);font-weight:400}
   .sub{color:var(--mute);font-size:13px}
   .tags{display:flex;gap:6px;flex-wrap:wrap}
-  .tag{font-size:12px;padding:2px 8px;border-radius:999px;background:#efeee9}
-  .tag.g{background:#e3f1e4;color:var(--green)} .tag.r{background:#fbe5e5;color:var(--red)} .tag.a{background:#fbf0dc;color:var(--amber)}
-  .status{display:flex;gap:4px;flex-wrap:wrap}
-  .status .btn{padding:4px 10px;font-size:13px}
-  .votes{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-  textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit;resize:vertical}
-  .other{font-size:13px;background:#f3f2ee;border-radius:10px;padding:6px 8px}
-  a{color:var(--acc)}
-  details summary{cursor:pointer;color:var(--mute);font-size:13px}
-  details p{white-space:pre-wrap;font-size:13px}
-  #map{height:calc(100vh - 140px);border-radius:var(--r);display:none}
-  #login{max-width:340px;margin:15vh auto;background:#fff;padding:20px;border-radius:var(--r);border:1px solid var(--line);display:none}
-  #login input{width:100%;padding:10px;margin:6px 0;border:1px solid var(--line);border-radius:10px}
-  #login button{width:100%;padding:10px;border:0;border-radius:10px;background:var(--ink);color:#fff}
-  .empty{color:var(--mute);text-align:center;padding:40px}
+  .tag{font-size:12px;font-weight:500;padding:4px 10px;border-radius:999px;background:#f0ebe2;color:#4a4f4c}
+  .tag.g{background:var(--green-soft);color:var(--green)} .tag.r{background:var(--red-soft);color:var(--red)} .tag.a{background:var(--amber-soft);color:var(--amber)}
+  .commb .tag{box-shadow:0 4px 14px rgba(0,0,0,.15);font-size:13px;padding:5px 11px}
+  .commb .tag.g{background:#e9f6ed} .commb .tag.r{background:#fbecea} .commb .tag.a{background:#fbf3e2}
+  .seg{display:flex;background:#f0ebe2;border-radius:12px;padding:3px;gap:2px;overflow-x:auto}
+  .seg button{flex:1;border:0;background:transparent;border-radius:9px;padding:7px 6px;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;color:#4a4f4c}
+  .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  .votes{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .vote{border:1px solid var(--line);background:#fff;border-radius:12px;padding:6px 14px;font-size:17px;cursor:pointer;transition:all .15s}
+  .vote.on.up{background:var(--green-soft);border-color:var(--green)}
+  .vote.on.down{background:var(--red-soft);border-color:var(--red)}
+  textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;resize:vertical;background:#fff;font-size:14px}
+  textarea:focus,select:focus{outline:2px solid var(--acc-soft);border-color:var(--acc)}
+  .other{font-size:13px;background:var(--acc-soft);border-radius:12px;padding:8px 12px}
+  details summary{cursor:pointer;color:var(--mute);font-size:13px;font-weight:500}
+  details p{white-space:pre-wrap;font-size:13px;line-height:1.5}
+  .open-link{font-weight:600;font-size:14px;text-decoration:none}
+  .open-link:hover{text-decoration:underline}
+  #map{height:calc(100vh - 170px);border-radius:var(--r);display:none;box-shadow:var(--shadow)}
+  .empty{color:var(--mute);text-align:center;padding:60px 20px;grid-column:1/-1;font-size:15px}
+  .empty b{display:block;font-family:Fraunces,Georgia,serif;font-size:22px;color:var(--ink);margin-bottom:6px}
+
+  /* ---------- přihlášení ---------- */
+  #login{max-width:360px;margin:14vh auto;background:var(--paper);padding:28px;border-radius:24px;box-shadow:var(--shadow);display:none}
+  #login .brand{font-size:28px;margin-bottom:4px}
+  #login input{width:100%;padding:12px 14px;margin:6px 0;border:1px solid var(--line);border-radius:12px;background:#fff}
+  #login button{width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:#fff;font-weight:600;margin-top:8px;cursor:pointer}
+
+  @media (max-width:560px){
+    .brand{font-size:19px}
+    #list{grid-template-columns:1fr;gap:14px}
+    main{padding:12px 10px 60px}
+    #filters.open{grid-template-columns:1fr}
+  }
 </style>
 </head>
 <body>
 
 <div id="login">
-  <h1>JDEMEBYDLET.CZ</h1>
+  <h1 class="brand"><span class="dot"></span><span>jdeme<em>bydlet</em></span></h1>
   <p class="sub">Přihlas se účtem ze Supabase.</p>
   <input id="em" type="email" placeholder="e-mail" autocomplete="username">
   <input id="pw" type="password" placeholder="heslo" autocomplete="current-password">
@@ -79,13 +156,14 @@
 
 <div id="app" style="display:none">
 <header>
+ <div class="wrap">
   <div class="row">
-    <h1>JDEMEBYDLET <small id="count"></small></h1>
+    <h1 class="brand"><span class="dot"></span><span>jdeme<em>bydlet</em></span> <span class="count" id="count"></span></h1>
     <span class="grow"></span>
     <button class="btn" id="viewBtn">🗺️ Mapa</button>
-    <button class="btn" id="filterBtn">⚙️ Filtry</button>
+    <button class="btn" id="filterBtn">Filtry</button>
   </div>
-  <div class="row" style="margin-top:8px">
+  <div class="row" style="margin-top:10px">
     <select id="sort">
       <option value="new">Nejnovější</option>
       <option value="total">Cena celkem ↑</option>
@@ -95,34 +173,52 @@
       <option value="ppm">Kč/m² ↑</option>
     </select>
     <span class="grow"></span>
-    <button class="btn" id="refresh">↻</button>
+    <button class="btn icon" id="refresh" title="Obnovit">↻</button>
   </div>
   <div id="filters">
-    <div class="grp"><b>Provize</b>
-      <label><input type="checkbox" name="comm" value="bez" checked> 🟢 bez</label>
-      <label><input type="checkbox" name="comm" value="nejasné" checked> 🟡 nejasné</label>
-      <label><input type="checkbox" name="comm" value="s provizí" checked> 🔴 s provizí</label>
+    <div class="grp">
+      <h3>Cena a plocha</h3>
+      <div class="slider">
+        <div class="lbl"><span>Max. celkem (nájem + poplatky)</span><b id="maxTotalV"></b></div>
+        <input type="range" id="maxTotal" min="15000" max="31000" step="500">
+        <div class="scale"><span>15 000</span><span>31 000 Kč</span></div>
+      </div>
+      <div class="slider">
+        <div class="lbl"><span>Min. plocha</span><b id="minAreaV"></b></div>
+        <input type="range" id="minArea" min="60" max="120" step="5">
+        <div class="scale"><span>60</span><span>120 m²</span></div>
+      </div>
     </div>
-    <div class="grp"><b>Dispozice</b>
-      <label><input type="checkbox" name="disp" value="2+1" checked> 2+1</label>
-      <label><input type="checkbox" name="disp" value="3+kk" checked> 3+kk</label>
-      <label><input type="checkbox" name="disp" value="3+1" checked> 3+1</label>
+    <div class="grp">
+      <h3>Provize</h3>
+      <div class="chips">
+        <label class="chip"><input type="checkbox" name="comm" value="bez" checked><span>🟢 bez</span></label>
+        <label class="chip"><input type="checkbox" name="comm" value="nejasné" checked><span>🟡 nejasné</span></label>
+        <label class="chip"><input type="checkbox" name="comm" value="s provizí" checked><span>🔴 s provizí</span></label>
+      </div>
+      <h3 style="margin-top:14px">Dispozice</h3>
+      <div class="chips">
+        <label class="chip"><input type="checkbox" name="disp" value="2+1" checked><span>2+1</span></label>
+        <label class="chip"><input type="checkbox" name="disp" value="3+kk" checked><span>3+kk</span></label>
+        <label class="chip"><input type="checkbox" name="disp" value="3+1" checked><span>3+1</span></label>
+      </div>
     </div>
-    <div class="grp"><b>Cena a plocha</b>
-      <label>max celkem <input type="number" id="maxTotal" step="500"></label>
-      <label>min m² <input type="number" id="minArea" step="5"></label>
+    <div class="grp">
+      <h3>Další</h3>
+      <label class="switch">Jen s balkonem / terasou <input type="checkbox" id="fBalcony"></label>
+      <label class="switch">Jen vybavené <input type="checkbox" id="fFurn"></label>
+      <label class="switch">I s neuvedenými poplatky <input type="checkbox" id="fUnknown" checked></label>
+      <label class="switch">Ukázat skryté a „ne“ <input type="checkbox" id="fHidden"></label>
+      <label class="switch">I zmizelé inzeráty <input type="checkbox" id="fGone"></label>
     </div>
-    <div class="grp"><b>Další</b>
-      <label><input type="checkbox" id="fBalcony"> jen s balkonem/terasou</label>
-      <label><input type="checkbox" id="fFurn"> jen vybavené</label>
-      <label><input type="checkbox" id="fUnknown" checked> i s neuvedenými poplatky</label>
-      <label><input type="checkbox" id="fHidden"> ukázat skryté a „ne“</label>
-      <label><input type="checkbox" id="fGone"> i zmizelé inzeráty</label>
+    <div class="fbar">
+      <button class="btn" id="resetF">Výchozí filtry</button>
+      <button class="btn" id="logout">Odhlásit</button>
     </div>
-    <button class="btn" id="logout">Odhlásit</button>
   </div>
+ </div>
 </header>
-<main>
+<main class="wrap">
   <div id="map"></div>
   <div id="list"></div>
 </main>
@@ -134,7 +230,7 @@ const $ = s => document.querySelector(s);
 const fmt = n => n == null ? "?" : n.toLocaleString("cs-CZ");
 const esc = s => (s ?? "").toString().replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let me = null, listings = [], reactions = {}, map = null, markers = null, view = "list";
-const STATUSES = [["nový","🆕"],["volat","📞 volat"],["prohlídka","👀 prohlídka"],["ne","✖ ne"],["skrýt","🙈 skrýt"]];
+const STATUSES = [["nový","🆕 nový"],["volat","📞 volat"],["prohlídka","👀 prohlídka"],["ne","✖ ne"],["skrýt","🙈 skrýt"]];
 const nameOf = em => NAMES[em] || (em || "").split("@")[0];
 
 // ---------- přihlášení ----------
@@ -143,9 +239,9 @@ async function init(){
   if (!session){ $("#login").style.display="block"; return; }
   me = session.user.email;
   $("#app").style.display="block";
+  $("#maxTotal").value = MAX_TOTAL; $("#minArea").value = MIN_AREA;
   try { const s = JSON.parse(localStorage.getItem("jdb-filters")||"{}"); restoreFilters(s);} catch(e){}
-  if (!$("#maxTotal").value) $("#maxTotal").value = MAX_TOTAL;
-  if (!$("#minArea").value) $("#minArea").value = MIN_AREA;
+  updateSliders();
   await load();
 }
 $("#loginBtn").onclick = async () => {
@@ -178,7 +274,8 @@ function getFilters(){
   return {
     comm: [...document.querySelectorAll("input[name=comm]:checked")].map(i=>i.value),
     disp: [...document.querySelectorAll("input[name=disp]:checked")].map(i=>i.value),
-    maxTotal: +$("#maxTotal").value || 999999, minArea: +$("#minArea").value || 0,
+    maxTotal: Math.min(+$("#maxTotal").value || MAX_TOTAL, MAX_TOTAL),
+    minArea: Math.max(+$("#minArea").value || MIN_AREA, MIN_AREA),
     balcony: $("#fBalcony").checked, furn: $("#fFurn").checked, unknown: $("#fUnknown").checked,
     hidden: $("#fHidden").checked, gone: $("#fGone").checked, sort: $("#sort").value
   };
@@ -186,11 +283,28 @@ function getFilters(){
 function restoreFilters(s){
   if (s.comm) document.querySelectorAll("input[name=comm]").forEach(i=>i.checked=s.comm.includes(i.value));
   if (s.disp) document.querySelectorAll("input[name=disp]").forEach(i=>i.checked=s.disp.includes(i.value));
-  if (s.maxTotal && s.maxTotal < 999999) $("#maxTotal").value = s.maxTotal;
-  if (s.minArea) $("#minArea").value = s.minArea;
+  if (s.maxTotal) $("#maxTotal").value = Math.min(s.maxTotal, MAX_TOTAL);
+  if (s.minArea) $("#minArea").value = Math.max(s.minArea, MIN_AREA);
   ["balcony:fBalcony","furn:fFurn","unknown:fUnknown","hidden:fHidden","gone:fGone"].forEach(p=>{const[k,id]=p.split(":"); if(k in s) $("#"+id).checked=s[k];});
   if (s.sort) $("#sort").value = s.sort;
 }
+
+// posuvníky: popisek s hodnotou + vybarvení dráhy
+function updateSliders(){
+  [["maxTotal", v => fmt(v)+" Kč"], ["minArea", v => v+" m²"]].forEach(([id, f]) => {
+    const el = $("#"+id), p = (el.value - el.min) / (el.max - el.min) * 100;
+    el.style.setProperty("--p", p + "%");
+    $("#"+id+"V").textContent = f(+el.value);
+  });
+}
+$("#resetF").onclick = () => {
+  localStorage.removeItem("jdb-filters");
+  document.querySelectorAll("input[name=comm], input[name=disp]").forEach(i => i.checked = true);
+  $("#fBalcony").checked = $("#fFurn").checked = $("#fHidden").checked = $("#fGone").checked = false;
+  $("#fUnknown").checked = true;
+  $("#maxTotal").value = MAX_TOTAL; $("#minArea").value = MIN_AREA;
+  updateSliders(); render();
+};
 
 function filtered(){
   const f = getFilters();
@@ -233,42 +347,49 @@ function commTag(l){
 function card(l){
   const r = reactions[l.id] || {}, mine = r[me] || {};
   const others = Object.values(r).filter(x => x.user_email !== me);
-  const imgs = (l.images||[]).slice(0,10).map(src=>`<img loading="lazy" src="${esc(src)}" alt="">`).join("") || `<div class="empty">bez fotek</div>`;
+  const imgs = (l.images||[]).slice(0,10).map(src=>`<img loading="lazy" src="${esc(src)}" alt="">`).join("") || `<div class="empty" style="padding:30px">bez fotek</div>`;
   const votesOthers = others.map(o => `${esc(nameOf(o.user_email))}: ${o.vote===1?"👍":o.vote===-1?"👎":"–"}`).join(" · ");
   const notesOthers = others.filter(o=>o.note).map(o=>`<div class="other"><b>${esc(nameOf(o.user_email))}:</b> ${esc(o.note)}</div>`).join("");
+  const n = (l.images||[]).length;
   return `<article class="card ${["ne","skrýt"].includes(l.status)||!l.active?"dim":""}" id="c-${esc(l.id)}">
-    <div class="pics">${imgs}</div>
+    <div class="media">
+      <div class="pics">${imgs}</div>
+      <div class="badge"><div class="price">${fmt(l.total)} Kč${l.fees_status==="neuvedeno"?" <small>+ ?</small>":""}</div></div>
+      <div class="commb">${commTag(l)}</div>
+      ${n>1?`<div class="npics">📷 ${n}</div>`:""}
+    </div>
     <div class="body">
-      <div class="price">${fmt(l.total)} Kč <span class="sub">${l.fees_status==="neuvedeno"?"+ ?":""}</span></div>
-      <div class="sub" title="${esc(l.fees_note)}">${feesLine(l)}</div>
-      <div><b>${esc(l.disposition)} · ${l.area_m2||"?"} m²</b> · ${esc(l.locality)}</div>
+      <div>
+        <div class="title">${esc(l.disposition)} · ${l.area_m2||"?"} m² <span>· ${esc(l.locality)}</span></div>
+        <div class="sub" title="${esc(l.fees_note)}">${feesLine(l)}</div>
+      </div>
       <div class="tags">
-        ${commTag(l)}
         ${l.balcony?`<span class="tag">🌿 balkon/terasa</span>`:""}
         ${l.furnished?`<span class="tag">🛋️ ${esc(l.furnished)}</span>`:""}
         ${l.floor?`<span class="tag">🏢 ${esc(l.floor)}</span>`:""}
-        <span class="tag">${esc(l.seller_type)}${l.seller_name?": "+esc(l.seller_name):""}</span>
+        <span class="tag">${l.seller_type==="RK"?"🏢 RK":"👤 soukromník"}${l.seller_name?": "+esc(l.seller_name):""}</span>
         ${!l.active?`<span class="tag r">zmizelo</span>`:""}
       </div>
-      <div class="status">${STATUSES.map(([v,t])=>`<button class="btn ${l.status===v?"on":""}" data-st="${v}" data-id="${esc(l.id)}">${t}</button>`).join("")}</div>
+      <div class="seg">${STATUSES.map(([v,t])=>`<button class="${l.status===v?"on":""}" data-st="${v}" data-id="${esc(l.id)}">${t}</button>`).join("")}</div>
       <div class="votes">
-        <button class="btn ${mine.vote===1?"on":""}" data-vote="1" data-id="${esc(l.id)}">👍</button>
-        <button class="btn ${mine.vote===-1?"on":""}" data-vote="-1" data-id="${esc(l.id)}">👎</button>
+        <button class="vote up ${mine.vote===1?"on":""}" data-vote="1" data-id="${esc(l.id)}">👍</button>
+        <button class="vote down ${mine.vote===-1?"on":""}" data-vote="-1" data-id="${esc(l.id)}">👎</button>
         <span class="sub">${votesOthers}</span>
       </div>
       ${notesOthers}
       <textarea placeholder="Tvoje poznámka…" data-note="${esc(l.id)}">${esc(mine.note||"")}</textarea>
-      <details><summary>Popis a provize</summary>
+      <details><summary>Popis, poplatky a provize</summary>
         <p><b>Provize:</b> ${esc(l.commission_note)}\n<b>Poplatky:</b> ${esc(l.fees_note)||"–"}\n\n${esc(l.description)}</p>
       </details>
-      <a href="${esc(l.url)}" target="_blank" rel="noopener">Otevřít inzerát ↗</a>
+      <a class="open-link" href="${esc(l.url)}" target="_blank" rel="noopener">Otevřít na Sreality ↗</a>
     </div>
   </article>`;
 }
 function render(){
   const items = filtered();
-  $("#count").textContent = `· ${items.length} bytů`;
-  $("#list").innerHTML = items.length ? items.map(card).join("") : `<div class="empty">Nic neodpovídá filtrům.</div>`;
+  $("#count").textContent = `${items.length} bytů`;
+  $("#list").innerHTML = items.length ? items.map(card).join("")
+    : `<div class="empty"><b>Zatím nic</b>${listings.length ? "Žádný byt neodpovídá filtrům." : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
   if (view === "map") drawMap(items);
 }
 
@@ -280,7 +401,7 @@ function drawMap(items){
     markers = L.layerGroup().addTo(map);
   }
   markers.clearLayers();
-  const col = {"bez":"#2e7d32","s provizí":"#c62828","nejasné":"#b7791f"};
+  const col = {"bez":"#2e7d4f","s provizí":"#b8433a","nejasné":"#a9741b"};
   items.filter(l=>l.lat&&l.lon).forEach(l=>{
     L.circleMarker([l.lat,l.lon],{radius:8,color:"#fff",weight:2,fillColor:col[l.commission],fillOpacity:.9})
       .bindPopup(`<b>${fmt(l.total)} Kč</b><br>${esc(l.disposition)} · ${l.area_m2||"?"} m²<br>${esc(l.locality)}<br><a href="#l=${encodeURIComponent(l.id)}">Zobrazit kartu</a>`)
@@ -326,6 +447,7 @@ async function saveReaction(id, patch){
   (reactions[id] ||= {})[me] = row;
 }
 document.querySelectorAll("#filters input, #sort").forEach(i => i.addEventListener("change", render));
+document.querySelectorAll("input[type=range]").forEach(i => i.addEventListener("input", updateSliders));
 $("#filterBtn").onclick = () => $("#filters").classList.toggle("open");
 $("#refresh").onclick = load;
 
