@@ -41,6 +41,7 @@ create table if not exists listings (
 alter table listings add column if not exists deposit integer;
 alter table listings add column if not exists parser_version integer default 1;
 alter table listings add column if not exists deposit_note text;
+alter table listings add column if not exists dup_of text;   -- stejný byt na jiném portálu → id hlavního záznamu
 
 create index if not exists listings_active_idx on listings (active, total);
 create index if not exists listings_fp_idx on listings (fingerprint);

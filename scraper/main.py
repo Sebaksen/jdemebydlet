@@ -9,8 +9,12 @@ from urllib.parse import quote
 import requests
 
 sys.path.insert(0, os.path.dirname(__file__))
+import math  # noqa: E402
 import sreality  # noqa: E402
+import bezrealitky  # noqa: E402
 from extract import extract  # noqa: E402
+
+SOURCES = [sreality, bezrealitky]   # další portály se přidávají sem
 
 PARSER_VERSION = 4   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
 
@@ -41,14 +45,51 @@ def sb(method, path, **kw):
     return r.json() if r.text else None
 
 
-def existing_ids():
+def existing_ids(source):
     ids, offset = set(), 0
     while True:
-        rows = sb("GET", f"listings?select=id&source=eq.sreality&limit=1000&offset={offset}")
+        rows = sb("GET", f"listings?select=id&source=eq.{source}&limit=1000&offset={offset}")
         ids.update(r["id"] for r in rows)
         if len(rows) < 1000:
             return ids
         offset += 1000
+
+
+def active_rows():
+    """Aktivní byty všech portálů – pro hledání duplicit."""
+    out, offset = [], 0
+    while True:
+        rows = sb("GET", "listings?select=id,source,disposition,area_m2,rent,lat,lon,dup_of"
+                         f"&active=eq.true&limit=1000&offset={offset}")
+        out += rows
+        if len(rows) < 1000:
+            return out
+        offset += 1000
+
+
+def _dist_m(a, b):
+    if not (a.get("lat") and a.get("lon") and b.get("lat") and b.get("lon")):
+        return None
+    dx = (a["lon"] - b["lon"]) * 111320 * math.cos(math.radians(a["lat"]))
+    dy = (a["lat"] - b["lat"]) * 110540
+    return math.hypot(dx, dy)
+
+
+def find_duplicate(l, pool):
+    """Stejný byt na jiném portálu: stejná dispozice, plocha ±3 m², nájem ±1 500 Kč, do 300 m."""
+    for o in pool:
+        if o["source"] == l["source"] or o.get("dup_of") or o["id"] == l["id"]:
+            continue
+        if o.get("disposition") != l.get("disposition"):
+            continue
+        if not (o.get("area_m2") and l.get("area_m2") and abs(float(o["area_m2"]) - float(l["area_m2"])) <= 3):
+            continue
+        if not (o.get("rent") and l.get("rent") and abs(o["rent"] - l["rent"]) <= 1500):
+            continue
+        d = _dist_m(o, l)
+        if d is not None and d <= 300:
+            return o["id"]
+    return None
 
 
 def upsert(rows):
@@ -97,11 +138,13 @@ def message_for(l):
             f"{icon}\n{link}")
 
 
-def build_listing(sid, basic, detail):
-    l = sreality.parse_listing(sid, basic, detail)
+def build_listing(src, sid, basic, detail):
+    l = src.parse_listing(sid, basic, detail)
     if l.get("area_m2") and l["area_m2"] < MIN_AREA:
         return None
     l.pop("_fee_text", None)
+    l.pop("_commission_raw", None)
+    l.pop("_tenant_no_commission", None)
     texts = l.pop("_texts")
     structured = l.pop("_structured")
     is_private = l.pop("_is_private")
@@ -111,86 +154,100 @@ def build_listing(sid, basic, detail):
     return l
 
 
-def main():
-    t0 = time.time()
-    basics, complete = sreality.fetch_list(MAX_TOTAL, MIN_AREA)
-    print(f"Načteno {len(basics)} inzerátů z výpisu (kompletní: {complete})")
+def run_source(src, pool, now):
+    """Zpracuje jeden portál. Vrací seznam bytů k odeslání na WhatsApp."""
+    name = src.NAME
+    basics, complete = src.fetch_list(MAX_TOTAL, MIN_AREA)
+    print(f"[{name}] načteno {len(basics)} inzerátů z výpisu (kompletní: {complete})")
     if not basics:
-        print("Žádné inzeráty – API asi změnilo formát nebo blokuje. Končím.")
-        sys.exit(1)
+        print(f"[{name}] žádné inzeráty – portál asi změnil formát nebo blokuje")
+        return []
 
-    known = existing_ids()
-    all_new = [sid for sid in basics if f"sreality:{sid}" not in known]
+    known = existing_ids(name)
+    all_new = [sid for sid in basics if f"{name}:{sid}" not in known]
     # první běhy (plnění databáze) jsou tiché – jinak by přišly stovky zpráv
     first_run = len(known) == 0 or len(all_new) > 40
-    now = datetime.now(timezone.utc).isoformat()
 
     # 1) už známé inzeráty – jen obnovit cenu a čas „naposledy viděn“
     seen_rows = []
     for sid, b in basics.items():
-        lid = f"sreality:{sid}"
-        if lid in known:
-            price = sreality.row_price(b)
-            if not price:
-                continue
-            seen_rows.append({"id": lid, "source": "sreality", "source_id": sid,
+        lid = f"{name}:{sid}"
+        price = src.row_price(b)
+        if lid in known and price:
+            seen_rows.append({"id": lid, "source": name, "source_id": sid,
                               "last_seen": now, "active": True, "rent": int(price)})
     if seen_rows:
         upsert(seen_rows)
 
-    # 2) nové inzeráty – otevřít detail a vytáhnout poplatky + provizi
+    # 2) nové inzeráty – otevřít detail a vytáhnout poplatky, kauci a provizi
     new_ids = all_new[:MAX_DETAILS_PER_RUN]
-    print(f"Nových inzerátů: {len(new_ids)}")
+    print(f"[{name}] nových inzerátů: {len(new_ids)}")
     new_rows, to_notify = [], []
     for sid in new_ids:
-        detail = sreality.fetch_detail(sid)
-        l = build_listing(sid, basics[sid], detail)
+        detail = src.fetch_detail(sid, basics[sid])
+        l = build_listing(src, sid, basics[sid], detail)
         if l is None:
             continue
         l["first_seen"] = now
         l["last_seen"] = now
         l["active"] = True
+        l["dup_of"] = find_duplicate(l, pool)
+        pool.append(l)
         total = (l["rent"] or 0) + (l["fees"] or 0)
         fits = total <= MAX_TOTAL and (l["fees_status"] != "neuvedeno" or NOTIFY_UNKNOWN_FEES)
-        l["notified"] = first_run or not fits or not detail
-        if fits and not first_run and detail:
+        l["notified"] = first_run or not fits or not detail or bool(l["dup_of"])
+        if not l["notified"]:
             to_notify.append(l)
         new_rows.append(l)
-        print(f"  + {sid} {l['disposition']} {l['area_m2']} m² nájem {l['rent']} "
-              f"poplatky {l['fees']} ({l['fees_status']}) kauce {l['deposit']} provize: {l['commission']}")
+        print(f"  + {sid} {l['disposition']} {l['area_m2']} m² nájem {l['rent']} poplatky {l['fees']} "
+              f"({l['fees_status']}) kauce {l['deposit']} provize: {l['commission']}"
+              + (f" | duplicita {l['dup_of']}" if l["dup_of"] else ""))
     if new_rows:
         upsert(new_rows)
 
     # 2b) starší záznamy zpracované dřívější verzí pravidel → přepočítat (stav, hlasy a poznámky zůstanou)
     budget = MAX_DETAILS_PER_RUN - len(new_ids)
     if budget > 0:
-        old = sb("GET", f"listings?select=id,source_id&source=eq.sreality&active=eq.true"
+        old = sb("GET", f"listings?select=id,source_id&source=eq.{name}&active=eq.true"
                         f"&parser_version=lt.{PARSER_VERSION}&limit={budget}")
         redo = []
         for r in old:
             sid = r["source_id"]
             if sid not in basics:
                 continue
-            l = build_listing(sid, basics[sid], sreality.fetch_detail(sid))
+            l = build_listing(src, sid, basics[sid], src.fetch_detail(sid, basics[sid]))
             if l:
                 redo.append(l)
         if redo:
             upsert(redo)
-            print(f"Přepočítáno starších záznamů: {len(redo)}")
+            print(f"[{name}] přepočítáno starších záznamů: {len(redo)}")
 
-    # 3) staré inzeráty, které už ze Sreality zmizely
+    # 3) inzeráty, které z portálu zmizely
     if complete:
         cutoff = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
-        sb("PATCH", f"listings?source=eq.sreality&active=eq.true&last_seen=lt.{quote(cutoff)}",
+        sb("PATCH", f"listings?source=eq.{name}&active=eq.true&last_seen=lt.{quote(cutoff)}",
            json={"active": False}, headers={"Prefer": "return=minimal"})
 
-    # 4) WhatsApp
     if first_run:
-        print("Plním databázi (zbývá dohnat dalšími běhy) – WhatsApp zatím neposílám.")
-    elif to_notify and RECIPIENTS:
+        print(f"[{name}] plním databázi – WhatsApp za tento portál zatím neposílám")
+    return to_notify
+
+
+def main():
+    t0 = time.time()
+    now = datetime.now(timezone.utc).isoformat()
+    pool = active_rows()
+    to_notify, failures = [], 0
+    for src in SOURCES:
+        try:
+            to_notify += run_source(src, pool, now)
+        except Exception as e:   # jeden rozbitý portál nesmí shodit ostatní
+            failures += 1
+            print(f"!! [{src.NAME}] selhal: {e!r}")
+
+    if to_notify and RECIPIENTS:
         if len(to_notify) > 6:
-            link = DASHBOARD_URL or "dashboard"
-            send_whatsapp(f"🏠 {len(to_notify)} nových bytů do {fmt(MAX_TOTAL)} Kč – mrkni: {link}")
+            send_whatsapp(f"🏠 {len(to_notify)} nových bytů do {fmt(MAX_TOTAL)} Kč – mrkni: {DASHBOARD_URL or 'dashboard'}")
         else:
             for l in to_notify:
                 send_whatsapp(message_for(l))
@@ -199,6 +256,8 @@ def main():
            headers={"Prefer": "return=minimal"})
 
     print(f"Hotovo za {time.time() - t0:.0f} s")
+    if failures == len(SOURCES):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

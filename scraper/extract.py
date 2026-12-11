@@ -183,7 +183,12 @@ def extract(texts, rent, structured=None, is_private=False):
             notes.append(_snip(orig))
             if PER_PERSON_RE.search(n):
                 per_person = True
-    if totals or parts:
+    fs = st.get("fees")
+    if isinstance(fs, (int, float)) and fs > 0:
+        partial = bool(UNQUANT_RE.search(nfull))
+        res.update(fees=int(fs), fees_status="částečně" if partial else "znamé",
+                   fees_note="údaj portálu (pole Poplatky)" + (" | " + " | ".join(notes) if notes else ""))
+    elif totals or parts:
         fees = (max(totals) if totals else 0) + sum(parts)
         if per_person:
             fees *= PEOPLE

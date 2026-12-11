@@ -12,6 +12,8 @@ import time
 import json
 import requests
 
+NAME = "sreality"
+LABEL = "Sreality"
 SEARCH = "https://www.sreality.cz/api/v1/estates/search"
 DETAIL = "https://www.sreality.cz/api/v1/estates/{}"
 HEADERS = {
@@ -147,7 +149,7 @@ def fetch_list(max_rent: int, min_area: int = 0):
     return found, complete
 
 
-def fetch_detail(sid: str):
+def fetch_detail(sid: str, row=None):
     time.sleep(DELAY)
     data = _get(DETAIL.format(sid))
     if isinstance(data, dict) and isinstance(data.get("result"), dict):

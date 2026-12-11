@@ -132,6 +132,7 @@
   .tabs button.on{background:var(--terra);border-color:var(--terra);color:#fff}
   .tabs button i{font-style:normal;opacity:.7;margin-left:4px;font-size:12px}
   .open-link{font-weight:600;font-size:14px;text-decoration:none}
+  .links{display:flex;gap:14px;flex-wrap:wrap}
   .open-link:hover{text-decoration:underline}
   #map{height:calc(100vh - 170px);border-radius:var(--r);display:none;box-shadow:var(--shadow)}
   .empty{color:var(--mute);text-align:center;padding:60px 20px;grid-column:1/-1;font-size:15px}
@@ -213,6 +214,8 @@
         <label class="chip"><input type="checkbox" name="comm" value="nejasné" checked><span>🟡 nejasné</span></label>
         <label class="chip"><input type="checkbox" name="comm" value="s provizí" checked><span>🔴 s provizí</span></label>
       </div>
+      <h3 style="margin-top:14px">Portál</h3>
+      <div class="chips" id="srcChips"></div>
       <h3 style="margin-top:14px">Dispozice</h3>
       <div class="chips">
         <label class="chip"><input type="checkbox" name="disp" value="2+1" checked><span>2+1</span></label>
@@ -248,6 +251,8 @@ const fmt = n => n == null ? "?" : n.toLocaleString("cs-CZ");
 const imgUrl = u => { u = u || ""; if (u.startsWith("//")) u = "https:" + u;
   return u.includes("sdn.cz") ? u.split("?")[0] + "?fl=res,400,300,3|shr,,20|webp,60" : u; };
 const esc = s => (s ?? "").toString().replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const SOURCE_LABEL = { sreality: "Sreality", bezrealitky: "Bezrealitky", idnes: "iDNES Reality", ulovdomov: "UlovDomov", realitymix: "Realitymix" };
+let dupsOf = {};
 let me = null, listings = [], reactions = {}, map = null, markers = null, view = "list";
 const STATUSES = [["nový","🆕 nový"],["volat","📞 volat"],["prohlídka","👀 prohlídka"],["ne","✖ ne"],["skrýt","🙈 skrýt"]];
 const nameOf = em => NAMES[em] || (em || "").split("@")[0];
@@ -259,6 +264,9 @@ async function init(){
   me = session.user.email;
   $("#app").style.display="block";
   $("#maxTotal").value = MAX_TOTAL; $("#minArea").value = MIN_AREA;
+  $("#srcChips").innerHTML = Object.entries(SOURCE_LABEL).map(([k,v]) =>
+    `<label class="chip"><input type="checkbox" name="src" value="${k}" checked><span>${v}</span></label>`).join("");
+  document.querySelectorAll("input[name=src]").forEach(i => i.addEventListener("change", render));
   try { const s = JSON.parse(localStorage.getItem("jdb-filters")||"{}"); restoreFilters(s);} catch(e){}
   updateSliders();
   await load();
@@ -274,14 +282,18 @@ $("#logout").onclick = async () => { await sb.auth.signOut(); location.reload();
 // ---------- data ----------
 async function load(){
   $("#count").textContent = "načítám…";
-  const cols = "id,url,title,disposition,area_m2,rent,fees,fees_status,fees_note,total,deposit,deposit_note,commission,commission_amount,commission_note,seller_type,seller_name,locality,lat,lon,balcony,furnished,floor,images,description,first_seen,last_seen,active,status";
+  const cols = "id,source,dup_of,url,title,disposition,area_m2,rent,fees,fees_status,fees_note,total,deposit,deposit_note,commission,commission_amount,commission_note,seller_type,seller_name,locality,lat,lon,balcony,furnished,floor,images,description,first_seen,last_seen,active,status";
   let all = [], from = 0;
   while (true){
     const { data, error } = await sb.from("listings").select(cols).order("first_seen",{ascending:false}).range(from, from+999);
     if (error){ $("#count").textContent = "chyba: "+error.message; return; }
     all = all.concat(data); if (data.length < 1000) break; from += 1000;
   }
-  listings = all;
+  // stejný byt z víc portálů → jedna karta s odkazy na všechny
+  const byId = Object.fromEntries(all.map(l => [l.id, l]));
+  dupsOf = {};
+  all.forEach(l => { if (l.dup_of && byId[l.dup_of]) (dupsOf[l.dup_of] ||= []).push(l); });
+  listings = all.filter(l => !(l.dup_of && byId[l.dup_of]));
   const { data: rs } = await sb.from("reactions").select("*");
   reactions = {};
   (rs||[]).forEach(r => { (reactions[r.listing_id] ||= {})[r.user_email] = r; });
@@ -292,6 +304,7 @@ async function load(){
 function getFilters(){
   return {
     comm: [...document.querySelectorAll("input[name=comm]:checked")].map(i=>i.value),
+    src: [...document.querySelectorAll("input[name=src]:checked")].map(i=>i.value),
     disp: [...document.querySelectorAll("input[name=disp]:checked")].map(i=>i.value),
     maxTotal: Math.min(+$("#maxTotal").value || MAX_TOTAL, MAX_TOTAL),
     minArea: Math.max(+$("#minArea").value || MIN_AREA, MIN_AREA),
@@ -302,6 +315,7 @@ function getFilters(){
 function restoreFilters(s){
   if (s.comm) document.querySelectorAll("input[name=comm]").forEach(i=>i.checked=s.comm.includes(i.value));
   if (s.disp) document.querySelectorAll("input[name=disp]").forEach(i=>i.checked=s.disp.includes(i.value));
+  if (s.src) document.querySelectorAll("input[name=src]").forEach(i=>i.checked=s.src.includes(i.value) || !(s.knownSrc||[]).includes(i.value));
   if (s.maxTotal) $("#maxTotal").value = Math.min(s.maxTotal, MAX_TOTAL);
   if (s.minArea) $("#minArea").value = Math.max(s.minArea, MIN_AREA);
   ["balcony:fBalcony","furn:fFurn","unknown:fUnknown","hidden:fHidden","gone:fGone"].forEach(p=>{const[k,id]=p.split(":"); if(k in s) $("#"+id).checked=s[k];});
@@ -318,7 +332,7 @@ function updateSliders(){
 }
 $("#resetF").onclick = () => {
   localStorage.removeItem("jdb-filters");
-  document.querySelectorAll("input[name=comm], input[name=disp]").forEach(i => i.checked = true);
+  document.querySelectorAll("input[name=comm], input[name=disp], input[name=src]").forEach(i => i.checked = true);
   $("#fBalcony").checked = $("#fFurn").checked = $("#fHidden").checked = $("#fGone").checked = false;
   $("#fUnknown").checked = true;
   $("#maxTotal").value = MAX_TOTAL; $("#minArea").value = MIN_AREA;
@@ -343,7 +357,7 @@ document.addEventListener("click", e => {
 
 function filtered(){
   const f = getFilters();
-  localStorage.setItem("jdb-filters", JSON.stringify(f));
+  localStorage.setItem("jdb-filters", JSON.stringify({...f, knownSrc: Object.keys(SOURCE_LABEL)}));
   const ppm = l => l.area_m2 ? l.total/l.area_m2 : 1e9;
   const sorters = {
     new: (a,b)=> new Date(b.first_seen)-new Date(a.first_seen),
@@ -354,6 +368,7 @@ function filtered(){
   };
   const base = listings.filter(l =>
     f.comm.includes(l.commission) &&
+    ([l.source, ...(dupsOf[l.id]||[]).map(d=>d.source)].some(s => f.src.includes(s))) &&
     f.disp.includes(l.disposition) &&
     l.total <= f.maxTotal &&
     (l.area_m2||0) >= f.minArea &&
@@ -432,7 +447,8 @@ function card(l){
         </div>
         <p class="desc">${esc(l.description)}</p>
       </details>
-      <a class="open-link" href="${esc(l.url)}" target="_blank" rel="noopener">Otevřít na Sreality ↗</a>
+      <div class="links">${[l, ...(dupsOf[l.id] || [])].map(x =>
+        `<a class="open-link" href="${esc(x.url)}" target="_blank" rel="noopener">${SOURCE_LABEL[x.source] || x.source} ↗</a>`).join("")}</div>
     </div>
   </article>`;
 }
