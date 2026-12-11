@@ -92,6 +92,8 @@ def _post(page, body):
 def row_disp(row):
     p = _params(row)
     d = DISP.get(p.get("disposition")) if p else None
+    if not d and isinstance(row.get("disposition"), str):
+        d = DISP.get(row["disposition"])
     if not d:
         d = DISP_ID.get(row.get("dispositionId"))
     if not d:
@@ -106,7 +108,7 @@ def row_price(row):
 
 def row_area(row):
     p = _params(row)
-    a = _num(p.get("usableArea")) or _num(p.get("floorArea")) or _num(row.get("area"))
+    a = _num(p.get("usableArea")) or _num(row.get("area")) or _num(p.get("floorArea"))
     if not a:
         m = re.search(r"(\d+)\s*m2", row.get("title") or "")
         a = int(m.group(1)) if m else None
@@ -169,6 +171,8 @@ def fetch_detail(sid: str, row: dict):
             return None
         nd = json.loads(m.group(1))
         offer = ((nd.get("props") or {}).get("pageProps") or {}).get("offer")
+        if isinstance(offer, dict) and isinstance(offer.get("data"), dict):   # {"data": {...}, "success": true}
+            offer = offer["data"]
         if offer and not _debug["detail"]:
             print("DEBUG UlovDomov klíče detailu:", ", ".join(sorted(offer.keys()))[:1500])
             _debug["detail"] = True
@@ -186,7 +190,8 @@ def parse_listing(sid: str, row: dict, detail: dict | None):
     area = row_area(src)
     rent = row_price(src)
     gps = src.get("geoCoordinates") or {}
-    fees = _num(src.get("monthlyFeePrice")) or _num(p.get("priceMonthlyFee")) or None
+    fees = (_num(src.get("monthlyFeesPrice")) or _num(src.get("monthlyFeePrice"))
+            or _num(p.get("priceMonthlyFee")) or None)
     deposit = _num(src.get("depositPrice")) or _num(p.get("priceDeposit")) or None
     comm_value = _num(p.get("priceCommissionValue"))
     no_comm = src.get("isNoCommission") is True or p.get("priceCommission") is False
