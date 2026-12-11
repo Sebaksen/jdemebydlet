@@ -52,6 +52,7 @@ Energetická třída E."""], 25000, {}, False,
   dict(fees=7000, fees_status="částečně", deposit=30000, commission="s provizí", commission_amount=20000)),
  ("kauce v obvyklé výši = neuvedeno", ["Provize RK a kauce pro majitele jsou v obvyklé výši."], 28800, {}, False,
   dict(deposit=None, commission="s provizí", commission_amount=None)),
+ ("Realitymix zkratka popl.", ["Cena: 19 900 Kč /", "Poznámka: +popl. 8100"], 19900, {}, False, dict(fees=8100)),
  ("tis. Kč", ["Kauce 40 tis. Kč, poplatky 4 tis."], 25000, {}, False, dict(deposit=40000, fees=4000)),
 ]
 

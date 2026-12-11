@@ -65,7 +65,7 @@ def fetch_list(max_rent: int, min_area: int = 0):
             params.append(("stranka", page))
         html = _get(f"{BASE}/vypis-nabidek/", params)
         if html is None:
-            complete = False
+            complete = page > 1   # 404 za poslední stránkou = konec výpisu
             break
         soup = BeautifulSoup(html, "html.parser")
         cards = soup.select(".advert-item")

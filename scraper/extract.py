@@ -51,9 +51,13 @@ def nnorm(s):
 SPLIT_RE = re.compile(r"\n+|;|(?<=[^\d\s.])\.(?=\s|$)|(?<=\d)\.(?=\s+[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])|•|\s[–—]\s(?=[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])")
 
 
+ABBR_RE = re.compile(r"\b(popl|cca|vč|vc|resp|tzv|měs|mes|ul|tel|č|min|max|tj|apod)\.", re.I)
+
+
 def clauses(text: str):
     out = []
-    for part in SPLIT_RE.split(text or ""):
+    text = ABBR_RE.sub(r"\1 ", text or "")   # tečka za zkratkou není konec věty
+    for part in SPLIT_RE.split(text):
         part = (part or "").strip(" \t-–—•*:")
         if len(part) >= 3:
             out.append((part, nnorm(part)))
@@ -65,7 +69,7 @@ KW = [
     # (kategorie, regex) – pořadí nehraje roli, rozhoduje vzdálenost od částky
     ("deposit", r"\bkauc\w*|\bjistot\w*|\bjistin\w*|\bdepozit\w*|\bvratn\w* zaloh\w*"),
     ("commission", r"\bproviz\w*|\bodmen\w*|\bzprostredkov\w*|\bmakler\w*|\brezervacni poplat\w*|\bservisni poplat\w*|\bpoplatek (pro |za )?(rk|realitni)\b"),
-    ("fees", r"\bpoplat\w*|\bzaloh\w*|\bsluzb\w*|\bnaklad\w*|\benergi\w*|\brezi\w*"),
+    ("fees", r"\bpopl\w*|\bzaloh\w*|\bsluzb\w*|\bnaklad\w*|\benergi\w*|\brezi\w*"),
     ("fee_part", r"\belektr\w*|\bplyn\w*|\bvod\w*|\btepl\w*|\btopen\w*|\bsvj\b|\binternet\w*|\buklid\w*|\bodpad\w*|\bvytah\w*|\bosvetl\w*|\bspolecn\w* prostor\w*"),
     ("rent", r"\bnajem\b|\bnajemne\w*|\bnajm(?:u|y|em|um|ech|a)?\b|\bcena\b|\bcenu\b|\bcelkem\b"),
     ("ignore", r"\bfond oprav\w*|\bdan\w*|\bcena za m2|\bcena/m2|\bstrhn\w*"),
