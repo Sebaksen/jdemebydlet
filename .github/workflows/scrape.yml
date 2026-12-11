@@ -32,3 +32,4 @@ jobs:
           CALLMEBOT_2_KEY: ${{ secrets.CALLMEBOT_2_KEY }}
           DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
           MAX_TOTAL: ${{ vars.MAX_TOTAL }}
+          PYTHONUNBUFFERED: "1"

@@ -66,3 +66,9 @@ create policy "write own reactions"  on reactions for insert to authenticated
   with check (user_email = auth.jwt() ->> 'email');
 create policy "update own reactions" on reactions for update to authenticated
   using (user_email = auth.jwt() ->> 'email');
+
+-- Oprávnění pro scraper (service_role) a přihlášené uživatele
+grant usage on schema public to service_role, authenticated;
+grant select, insert, update, delete on public.listings, public.reactions to service_role;
+grant select, update on public.listings to authenticated;
+grant select, insert, update on public.reactions to authenticated;
