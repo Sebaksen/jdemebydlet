@@ -145,7 +145,10 @@ def fetch_detail(sid: str):
     if isinstance(data, dict) and isinstance(data.get("result"), dict):
         data = data["result"]
     if data and not _debug_printed["detail"]:
-        print("DEBUG klíče detailu:", json.dumps(_keys_tree(data), ensure_ascii=False)[:4000])
+        print("DEBUG všechny klíče detailu:", ", ".join(sorted(data.keys())))
+        interesting = {k: v for k, v in data.items()
+                       if re.search(r"cost|commission|price|note|fee|seller|premise|user|furnish|floor|usable|charge|broker|contact|company", k, re.I)}
+        print("DEBUG ukázka hodnot:", json.dumps(interesting, ensure_ascii=False, default=str)[:3000])
         _debug_printed["detail"] = True
     return data
 
@@ -279,7 +282,8 @@ def parse_listing(sid: str, row: dict, detail: dict | None):
         return None
 
     balcony_val = has("balk") or has("lodž") or has("lodz") or has("teras")
-    if balcony_val is None:
+    if balcony_val is None and any(k in d for k in ("balcony", "loggia", "terrace")):
+        balcony_val = "ne"
         for k in ("balcony", "loggia", "terrace"):
             if d.get(k) not in (None, 0, False, ""):
                 balcony_val = "ano"
@@ -293,8 +297,10 @@ def parse_listing(sid: str, row: dict, detail: dict | None):
     part = "-".join(p for p in [city, loc.get("citypart_seo_name"), loc.get("street_seo_name")] if p)
     url = f"https://www.sreality.cz/detail/pronajem/byt/{disp or 'byt'}/{part or _slug(locality) or 'praha'}/{sid}"
 
+    col = d.get("cost_of_living")
     fee_text = "\n".join(
-        [f"{k}: {v}" for k, v in params.items()
+        ([f"Poplatky (náklady na bydlení): {col}"] if isinstance(col, str) and col.strip() else [])
+        + [f"{k}: {v}" for k, v in params.items()
          if any(x in k.lower() for x in ("cen", "popl", "nákl", "nakl", "energ", "provize", "pozn", "služ", "sluz"))]
         + [f"{k}: {d.get(k)}" for k in d if re.search(r"price_note|note|fee|charges|commission", k, re.I)
            and isinstance(d.get(k), (str, int))]
@@ -323,4 +329,5 @@ def parse_listing(sid: str, row: dict, detail: dict | None):
         "seller_type": "soukromník" if is_private else "RK",
         "seller_name": seller_name,
         "_fee_text": fee_text,
+        "_commission_raw": d.get("commission"),
     }

@@ -129,9 +129,15 @@ def main():
         l = sreality.parse_listing(sid, basics[sid], detail)
         fee_text = l.pop("_fee_text")
         is_private = l.pop("_is_private")
+        commission_raw = l.pop("_commission_raw", None)
         l["fees"], l["fees_status"], l["fees_note"] = parse_fees(fee_text, l["rent"])
         l["commission"], l["commission_amount"], l["commission_note"] = parse_commission(
             fee_text, is_private, l["rent"])
+        # Sreality má i strukturované pole provize – má přednost, když je kladné
+        if isinstance(commission_raw, (int, float)) and commission_raw > 0 and l["commission"] != "bez":
+            l["commission"] = "s provizí"
+            l["commission_amount"] = int(commission_raw)
+            l["commission_note"] = f"provize dle Sreality: {int(commission_raw)} Kč"
         l["fingerprint"] = fingerprint(l)
         l["first_seen"] = now
         l["last_seen"] = now
