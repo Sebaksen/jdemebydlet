@@ -9,7 +9,9 @@ Scraper běží na GitHub Actions každých 15 min, data jsou v Supabase, dashbo
 | `supabase/schema.sql` | tabulky v databázi |
 | `scraper/main.py` | hlavní skript (Sreality → Supabase → WhatsApp) |
 | `scraper/sreality.py` | stahování ze Sreality (API /api/v1) |
-| `scraper/parsing.py` | pravidla na poplatky a provizi |
+| `scraper/bezrealitky.py` | stahování z Bezrealitky (GraphQL API + data stránky) |
+| `scraper/extract.py` | přesné čtení poplatků, kauce a provize (strukturovaná pole → text po větách) |
+| `tests/test_extract.py` | testy na skutečných textech inzerátů (`python tests/test_extract.py`) |
 | `.github/workflows/scrape.yml` | spouštění každých 15 minut |
 | `docs/index.html` | dashboard |
 
@@ -57,6 +59,16 @@ Záložka **Variables** → **New repository variable**:
 1. **Actions** → **Hlídač pronájmů** → **Run workflow**.
 2. Klikni na běh a pak na „Spustit scraper“. V logu uvidíš, kolik inzerátů se načetlo.
 3. Prvních pár běhů jen plní databázi (cca 200 nových bytů na běh) a WhatsApp zatím neposílá, jinak by vám přišly stovky zpráv. Jakmile je databáze naplněná, chodí zpráva u každého nového bytu.
+
+## Portály a duplicity
+Scraper prochází Sreality a Bezrealitky. Stejný byt na víc portálech (stejná dispozice, plocha ±3 m², nájem ±1 500 Kč, do 300 m) se v dashboardu ukáže jako jedna karta s odkazy na všechny portály a na WhatsApp přijde jen jednou.
+
+## Dashboard
+- **📋 Seznam** – karty s velkými tlačítky ✕ (nechci) a ♥ (chci), u každé vidíš i hlas toho druhého
+- **🔥 Swipe** – byty po jednom jako Tinder: doprava = chci, doleva = nechci, ťuknutí = další fotka, ↺ = vrátit
+- **🗺️ Mapa**
+- Záložky: Všechny / ⭐ Náš výběr (aspoň jeden ♥, nikdo ✕) / 💚 Líbí se oběma / 🆕 Nehodnocené mnou / 👎 Zamítnuté
+- „Odkud jsou údaje“ u každé karty ukazuje přesnou větu z inzerátu, ze které se vzaly poplatky, kauce a provize
 
 ## Jak funguje třídění
 **Poplatky** se vytahují z parametrů a popisu inzerátu (poplatky, zálohy, služby, energie, voda, teplo…):
