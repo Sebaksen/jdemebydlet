@@ -224,6 +224,7 @@
     <button data-tab="all">Všechny<i></i></button>
     <button data-tab="pick">⭐ Náš výběr<i></i></button>
     <button data-tab="both">💚 Líbí se oběma<i></i></button>
+    <button data-tab="mine">♥ Líbí se mně<i></i></button>
     <button data-tab="unrated">🆕 Nehodnocené mnou<i></i></button>
     <button data-tab="rejected">👎 Zamítnuté<i></i></button>
   </div>
@@ -389,6 +390,7 @@ const TABS = {
   all: l => reactions[l.id]?.[me]?.vote !== -1,   // moje 👎 už nepřekážejí
   pick: l => { const v = votesOf(l); return v.includes(1) && !v.includes(-1); },          // aspoň jeden 👍, nikdo 👎
   both: l => Object.keys(NAMES).every(em => reactions[l.id]?.[em]?.vote === 1),          // oba 👍
+  mine: l => reactions[l.id]?.[me]?.vote === 1,                                          // můj ♥
   unrated: l => ![1, -1].includes(reactions[l.id]?.[me]?.vote),
   rejected: l => votesOf(l).includes(-1),
 };
