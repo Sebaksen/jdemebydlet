@@ -156,6 +156,8 @@
   .src{display:grid;gap:6px;margin-top:8px}
   .src div{display:grid;grid-template-columns:70px 1fr;gap:8px;font-size:13px;background:#f6f2ea;border-radius:10px;padding:7px 10px}
   .src b{font-weight:600;color:var(--mute)}
+  .src span strong{display:block;font-size:15px;color:var(--ink)}
+  .src span em{display:block;font-style:normal;color:var(--mute);font-size:12.5px;margin-top:2px}
   .tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-top:10px;padding-bottom:2px}
   .tabs::-webkit-scrollbar{display:none}
   .tabs button{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:7px 13px;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap}
@@ -446,6 +448,16 @@ function feesLine(l){
     default: return `${fmt(l.rent)} nájem · poplatky neuvedeny`;
   }
 }
+function srcFees(l){
+  if (l.fees_status === "v ceně") return "v ceně nájmu";
+  if (l.fees == null) return "neuvedeny";
+  return fmt(l.fees) + " Kč" + (l.fees_status === "částečně" ? " + něco dle spotřeby" : "");
+}
+function srcComm(l){
+  if (l.commission === "bez") return "bez provize";
+  if (l.commission === "s provizí") return l.commission_amount ? fmt(l.commission_amount) + " Kč" : "ano, částka neuvedena";
+  return "nejasná";
+}
 function commTag(l){
   if (l.commission==="bez") return `<span class="tag g">🟢 bez provize</span>`;
   if (l.commission==="s provizí") return `<span class="tag r">🔴 provize${l.commission_amount?" "+fmt(l.commission_amount)+" Kč":""}</span>`;
@@ -490,9 +502,9 @@ function card(l){
       <textarea placeholder="Tvoje poznámka…" data-note="${esc(l.id)}">${esc(mine.note||"")}</textarea>
       <details><summary>Odkud jsou údaje + celý popis</summary>
         <div class="src">
-          <div><b>Poplatky</b><span>${esc(l.fees_note)||"v inzerátu nenalezeno"}</span></div>
-          <div><b>Kauce</b><span>${esc(l.deposit_note)||"v inzerátu nenalezeno"}</span></div>
-          <div><b>Provize</b><span>${esc(l.commission_note)||"–"}</span></div>
+          <div><b>Poplatky</b><span><strong>${srcFees(l)}</strong>${l.fees_note ? `<em>${esc(l.fees_note)}</em>` : ""}</span></div>
+          <div><b>Kauce</b><span><strong>${l.deposit != null ? (l.deposit ? fmt(l.deposit)+" Kč" : "bez kauce") : "neuvedena"}</strong>${l.deposit_note ? `<em>${esc(l.deposit_note)}</em>` : ""}</span></div>
+          <div><b>Provize</b><span><strong>${srcComm(l)}</strong>${l.commission_note ? `<em>${esc(l.commission_note)}</em>` : ""}</span></div>
         </div>
         <p class="desc">${esc(l.description)}</p>
       </details>
