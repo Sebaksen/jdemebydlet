@@ -15,6 +15,7 @@ from parsing import parse_fees, parse_commission  # noqa: E402
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
 MAX_TOTAL = int(os.environ.get("MAX_TOTAL") or 31000)
+MIN_AREA = int(os.environ.get("MIN_AREA") or 60)   # menší byty vůbec neukládáme
 DASHBOARD_URL = (os.environ.get("DASHBOARD_URL") or "").rstrip("/")
 NOTIFY_UNKNOWN_FEES = (os.environ.get("NOTIFY_UNKNOWN_FEES") or "1") == "1"
 MAX_DETAILS_PER_RUN = 200   # ať první běh netrvá věčnost; zbytek dožene další běh
@@ -95,7 +96,7 @@ def message_for(l):
 
 def main():
     t0 = time.time()
-    basics, complete = sreality.fetch_list(MAX_TOTAL)
+    basics, complete = sreality.fetch_list(MAX_TOTAL, MIN_AREA)
     print(f"Načteno {len(basics)} inzerátů z výpisu (kompletní: {complete})")
     if not basics:
         print("Žádné inzeráty – API asi změnilo formát nebo blokuje. Končím.")
@@ -127,6 +128,8 @@ def main():
     for sid in new_ids:
         detail = sreality.fetch_detail(sid)
         l = sreality.parse_listing(sid, basics[sid], detail)
+        if l.get("area_m2") and l["area_m2"] < MIN_AREA:
+            continue
         fee_text = l.pop("_fee_text")
         is_private = l.pop("_is_private")
         commission_raw = l.pop("_commission_raw", None)

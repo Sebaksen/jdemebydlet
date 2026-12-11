@@ -1,6 +1,6 @@
 # JDEMEBYDLET.CZ – návod ke zprovoznění
 
-Hlídač pronájmů v Praze (2+kk, 2+1, 3+kk, nájem + poplatky max. 31 000 Kč).
+Hlídač pronájmů v Praze (2+kk, 2+1, 3+kk, od 60 m², nájem + poplatky max. 31 000 Kč).
 Scraper běží na GitHub Actions každých 15 min, data jsou v Supabase, dashboard je na GitHub Pages a nové byty chodí na WhatsApp přes CallMeBot.
 
 ## Co je kde

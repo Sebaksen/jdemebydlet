@@ -90,7 +90,12 @@ def _keys_tree(obj, depth=0, max_depth=2):
     return type(obj).__name__
 
 
-def fetch_list(max_rent: int):
+def row_area(row):
+    m = re.search(r"(\d+)\s*m²", str(row.get("advert_name") or ""))
+    return int(m.group(1)) if m else None
+
+
+def fetch_list(max_rent: int, min_area: int = 0):
     """Vrátí (dict hash_id -> řádek výpisu, kompletní_sweep: bool). Filtruje Praha, 2+kk/2+1/3+kk, nájem ≤ max."""
     base = {
         "category_main_cb": 1,         # byty
@@ -130,6 +135,9 @@ def fetch_list(max_rent: int):
             if sub not in DISPOSITIONS:
                 continue
             if price and price > max_rent:
+                continue
+            area = row_area(row)
+            if min_area and area and area < min_area:
                 continue
             found[sid] = row
         offset += len(rows)
