@@ -74,6 +74,9 @@ Energetická třída E."""], 25000, {}, False,
   dict(fees=7165)),
  ("cca 1500/os", ["Nájem 24 000 Kč + poplatky cca 1500/os."], 24000, {}, False, dict(fees=3000)),
  ("tis. Kč", ["Kauce 40 tis. Kč, poplatky 4 tis."], 25000, {}, False, dict(deposit=40000, fees=4000)),
+ ("Reality.cz – 2násobek nájmu s poplatky", ["+ poplatky 700/osobu + el. a plyn dle spotřeby + vratná kauce + odměna RK",
+  "Nájemné: 24.900,- Kč / 1 měsíc\nZúčtovatelná záloha na domovní poplatky a služby: 700,- Kč za osobu a měsíc\nElektřina a plyn se přepisuji na nájemce.\nVratná jistota (kauce): 2násobek výše nájmu s poplatky (možno rozložit na dvě splátky).\nOdměna RK: 32.370,- Kč (konečná částka)"],
+  24900, {}, False, dict(fees=1400, deposit=52600, commission="s provizí", commission_amount=32370)),
 ]
 
 bad = 0

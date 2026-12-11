@@ -16,9 +16,10 @@ import bezrealitky  # noqa: E402
 import ulovdomov  # noqa: E402
 import idnes  # noqa: E402
 import realitymix  # noqa: E402
+import reality  # noqa: E402
 from extract import extract  # noqa: E402
 
-SOURCES = [sreality, bezrealitky, ulovdomov, idnes, realitymix]   # další portály se přidávají sem
+SOURCES = [sreality, bezrealitky, ulovdomov, idnes, realitymix, reality]   # další portály se přidávají sem
 
 PARSER_VERSION = 8   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
 

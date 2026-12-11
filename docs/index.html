@@ -298,7 +298,7 @@ const fmt = n => n == null ? "?" : n.toLocaleString("cs-CZ");
 const imgUrl = u => { u = u || ""; if (u.startsWith("//")) u = "https:" + u;
   return u.includes("sdn.cz") ? u.split("?")[0] + "?fl=res,400,300,3|shr,,20|webp,60" : u; };
 const esc = s => (s ?? "").toString().replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const SOURCE_LABEL = { sreality: "Sreality", bezrealitky: "Bezrealitky", idnes: "iDNES Reality", ulovdomov: "UlovDomov", realitymix: "Realitymix" };
+const SOURCE_LABEL = { sreality: "Sreality", bezrealitky: "Bezrealitky", idnes: "iDNES Reality", ulovdomov: "UlovDomov", realitymix: "Realitymix", reality: "Reality.cz" };
 let dupsOf = {};
 let me = null, listings = [], reactions = {}, map = null, markers = null, view = "list";
 const STATUSES = [["nový","🆕 nový"],["volat","📞 volat"],["prohlídka","👀 prohlídka"],["ne","✖ ne"],["skrýt","🙈 skrýt"]];

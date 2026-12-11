@@ -81,6 +81,7 @@ AMOUNT_RE = re.compile(
 NUM = r"(\d+(?:[,.]5)?|jeden|jednoho|jednomu|jedne|jedno|jedna|dva|dve|dvou|dvema|tri|trech|trem|ctyri|ctyr|ctyrem|pul)"
 MULT_RE = [
     re.compile(NUM + r"\s*(?:x|×|krat|nasob\w*)?\s*(?:-\s*)?(?:mesicni\w*\s*)?(?:najm\w*|najem\w*|mesic\w*|mes\b\.?)"),
+    re.compile(NUM + r"\s*(?:x|×|krat|nasob\w*)\s*(?:vyse\s*)?(?:mesicni\w*\s*)?(?:najm\w*|najem\w*)"),
     re.compile(r"(jednomesicni|dvoumesicni|trimesicni|pulmesicni|dvojnasob\w*|trojnasob\w*)"),
 ]
 ONE_RENT_RE = re.compile(r"(ve vysi|vyse|odpovida|odpovidajici|=)\s*(jednoho\s*)?(mesicniho\s*)?(najm\w*|najem\w*)")
@@ -158,6 +159,8 @@ def _values(n, rent):
             vals.append((m.start() + 1, m.end(), "mult", rent, True))
     return sorted(vals)
 
+
+WITH_FEES_RE = re.compile(r"(najm\w*|najem\w*)\s*(s|se|vcetne|vc\.?|a|plus|\+)\s*(vsemi\s*)?(poplat|zaloh|sluzb)")
 
 JOIN_RE = re.compile(r"^\s*(?:a|i|,|/|\+|a\s+take)\s*$")
 
@@ -380,7 +383,12 @@ def extract(texts, rent, structured=None, is_private=False):
             hit = [(pos, v) for cat, typ, v, money, pos in _assign(n, rent)
                    if cat == "deposit" and money and 3000 <= v <= 300000]
             if hit:
-                res.update(deposit=hit[0][1], deposit_note=_snip_at(orig, hit[0][0])); break
+                dv = hit[0][1]
+                # „2násobek nájmu s poplatky“ → násobek počítat z nájmu + poplatků
+                if (rent and res["fees"] and dv % rent == 0
+                        and WITH_FEES_RE.search(n[hit[0][0]:hit[0][0] + 80])):
+                    dv = dv // rent * (rent + res["fees"])
+                res.update(deposit=dv, deposit_note=_snip_at(orig, hit[0][0])); break
 
     # ---------- provize ----------
     comm_struct = st.get("commission")
