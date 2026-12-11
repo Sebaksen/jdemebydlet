@@ -48,6 +48,12 @@ def _num(s):
     return int(d) if d else None
 
 
+def _area(s):
+    """„104 m 2“ → 104 (ne 1042)."""
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*m", str(s or ""))
+    return int(float(m.group(1).replace(",", "."))) if m else None
+
+
 def row_price(row):
     return row.get("price")
 
@@ -154,7 +160,7 @@ def parse_listing(sid: str, row: dict, detail: dict | None):
                 return v
         return None
 
-    area = _num(has("užitná plocha")) or row.get("area")
+    area = row.get("area") or _area(has("užitná plocha"))
     balcony = any(has(k) for k in ("balkon", "balkón", "lodži", "teras")) or None
     furnished = has("vybaven")
     if furnished:

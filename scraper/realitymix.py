@@ -164,7 +164,8 @@ def parse_listing(sid: str, row: dict, detail: dict | None):
                 return v
         return None
 
-    area = row.get("area") or _num(has("podlahová plocha"))
+    am = re.search(r"(\d+(?:[.,]\d+)?)\s*m", str(has("podlahová plocha") or ""))
+    area = row.get("area") or (int(float(am.group(1).replace(",", "."))) if am else None)
     floor = has("číslo podlaží")
     floor = f"{floor}. patro" if floor and floor.isdigit() else floor
     furnished = has("vybaven")
