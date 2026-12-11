@@ -3,6 +3,7 @@ import os
 import sys
 import time
 import hashlib
+import re
 from datetime import datetime, timezone, timedelta
 from urllib.parse import quote
 
@@ -137,7 +138,8 @@ def send_whatsapp(text):
                 f"https://api.callmebot.com/whatsapp.php?phone={quote(phone)}&text={quote(text)}&apikey={quote(key)}",
                 timeout=30,
             )
-            print(f"  WhatsApp → …{phone[-3:]}: HTTP {r.status_code}")
+            body = re.sub(r"<[^>]+>", " ", r.text)
+            print(f"  WhatsApp → …{phone[-3:]}: HTTP {r.status_code} {' '.join(body.split())[:160]}")
         except Exception as e:
             print(f"  ! WhatsApp chyba: {e}")
         time.sleep(3)
