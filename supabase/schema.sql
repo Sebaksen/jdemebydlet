@@ -7,7 +7,7 @@ create table if not exists listings (
   source_id        text not null,
   url              text,
   title            text,
-  disposition      text,                       -- '2+kk', '2+1', '3+kk'
+  disposition      text,                       -- '2+1', '3+kk', '3+1'
   area_m2          numeric,
   rent             integer,                    -- samotný nájem
   fees             integer,                    -- poplatky vytažené z inzerátu

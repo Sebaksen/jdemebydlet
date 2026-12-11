@@ -20,8 +20,8 @@ HEADERS = {
     "Accept": "application/json",
     "Accept-Language": "cs-CZ,cs;q=0.9",
 }
-# category_sub_cb: 4 = 2+kk, 5 = 2+1, 6 = 3+kk
-DISPOSITIONS = {4: "2+kk", 5: "2+1", 6: "3+kk"}
+# category_sub_cb: 5 = 2+1, 6 = 3+kk, 7 = 3+1
+DISPOSITIONS = {5: "2+1", 6: "3+kk", 7: "3+1"}
 LIMIT = 100
 MAX_PAGES = 100
 DELAY = 1.0  # sekundy mezi požadavky – šetrně
@@ -96,7 +96,7 @@ def row_area(row):
 
 
 def fetch_list(max_rent: int, min_area: int = 0):
-    """Vrátí (dict hash_id -> řádek výpisu, kompletní_sweep: bool). Filtruje Praha, 2+kk/2+1/3+kk, nájem ≤ max."""
+    """Vrátí (dict hash_id -> řádek výpisu, kompletní_sweep: bool). Filtruje Praha, 2+1/3+kk/3+1, nájem ≤ max."""
     base = {
         "category_main_cb": 1,         # byty
         "category_type_cb": 2,         # pronájem
@@ -104,7 +104,7 @@ def fetch_list(max_rent: int, min_area: int = 0):
         "limit": LIMIT,
     }
     # zkusíme poslat i filtry dispozice a ceny – když je API nezná, ignoruje je nebo vrátí 400
-    extra = {"category_sub_cb": "4|5|6", "czk_price_summary_order2": f"0|{max_rent}"}
+    extra = {"category_sub_cb": "5|6|7", "czk_price_summary_order2": f"0|{max_rent}"}
     use_extra = True
     found, complete, offset, total = {}, True, 0, None
     for page in range(MAX_PAGES):
