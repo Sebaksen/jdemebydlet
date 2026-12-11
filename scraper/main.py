@@ -112,7 +112,7 @@ def main():
     for sid, b in basics.items():
         lid = f"sreality:{sid}"
         if lid in known:
-            price = (b.get("price_czk") or {}).get("value_raw") or b.get("price")
+            price = sreality.row_price(b)
             if not price:
                 continue
             seen_rows.append({"id": lid, "source": "sreality", "source_id": sid,

@@ -8,7 +8,7 @@ Scraper běží na GitHub Actions každých 15 min, data jsou v Supabase, dashbo
 |---|---|
 | `supabase/schema.sql` | tabulky v databázi |
 | `scraper/main.py` | hlavní skript (Sreality → Supabase → WhatsApp) |
-| `scraper/sreality.py` | stahování ze Sreality |
+| `scraper/sreality.py` | stahování ze Sreality (API /api/v1) |
 | `scraper/parsing.py` | pravidla na poplatky a provizi |
 | `.github/workflows/scrape.yml` | spouštění každých 15 minut |
 | `docs/index.html` | dashboard |

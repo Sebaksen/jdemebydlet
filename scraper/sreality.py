@@ -1,9 +1,19 @@
-"""Stahování inzerátů ze Sreality (interní JSON API, které používá jejich web)."""
+"""Stahování inzerátů ze Sreality (nové API /api/v1, které používá jejich web).
+
+Výpis:  GET /api/v1/estates/search?category_main_cb=1&category_type_cb=2&locality_district_id=47&limit=..&offset=..
+        → {"pagination": {"total": ..}, "results": [ {hash_id, advert_name, price_czk, locality{..}, category_sub_cb{name,value}, ...} ]}
+Detail: GET /api/v1/estates/{id} → {"result": {...}}
+
+Struktura detailu není veřejně popsaná, proto je čtení obranné (hledá víc možných klíčů)
+a při prvním běhu vypíše do logu názvy klíčů, aby šlo parser zpřesnit.
+"""
 import re
 import time
+import json
 import requests
 
-BASE = "https://www.sreality.cz/api/cs/v2/estates"
+SEARCH = "https://www.sreality.cz/api/v1/estates/search"
+DETAIL = "https://www.sreality.cz/api/v1/estates/{}"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/131.0 Safari/537.36",
@@ -12,121 +22,255 @@ HEADERS = {
 }
 # category_sub_cb: 4 = 2+kk, 5 = 2+1, 6 = 3+kk
 DISPOSITIONS = {4: "2+kk", 5: "2+1", 6: "3+kk"}
-PER_PAGE = 60
-MAX_PAGES = 40
+LIMIT = 100
+MAX_PAGES = 100
 DELAY = 1.0  # sekundy mezi požadavky – šetrně
+_debug_printed = {"row": False, "detail": False}
 
 session = requests.Session()
 session.headers.update(HEADERS)
 
 
-def _get(url, params=None):
+def _get(url, params=None, quiet=False):
     for attempt in range(3):
         try:
             r = session.get(url, params=params, timeout=30)
             if r.status_code == 200:
                 return r.json()
-            print(f"  ! HTTP {r.status_code} pro {r.url}")
-        except Exception as e:  # síť, JSON…
+            if not quiet:
+                print(f"  ! HTTP {r.status_code} pro {r.url}  {r.text[:200]!r}")
+            if r.status_code in (400, 404):
+                return None
+        except Exception as e:
             print(f"  ! chyba {e} pro {url}")
         time.sleep(3 * (attempt + 1))
     return None
 
 
+def _val(x):
+    """Enum objekty mají tvar {"name":..,"value":..}."""
+    if isinstance(x, dict):
+        return x.get("value")
+    return x
+
+
+def _num(x):
+    x = _val(x)
+    if isinstance(x, (int, float)):
+        return int(x)
+    if isinstance(x, str):
+        d = re.sub(r"[^\d]", "", x)
+        return int(d) if d else None
+    return None
+
+
+def row_price(row):
+    for k in ("price_czk", "price_summary_czk", "price"):
+        n = _num(row.get(k))
+        if n:
+            return n
+    return None
+
+
+def row_sub(row):
+    v = _val(row.get("category_sub_cb"))
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _keys_tree(obj, depth=0, max_depth=2):
+    if depth > max_depth:
+        return "…"
+    if isinstance(obj, dict):
+        return {k: _keys_tree(v, depth + 1, max_depth) for k, v in list(obj.items())[:60]}
+    if isinstance(obj, list):
+        return [_keys_tree(obj[0], depth + 1, max_depth)] if obj else []
+    return type(obj).__name__
+
+
 def fetch_list(max_rent: int):
-    """Vrátí (dict source_id -> základní údaje, kompletní_sweep: bool)."""
-    found, complete = {}, True
-    for page in range(1, MAX_PAGES + 1):
-        params = {
-            "category_main_cb": 1,           # byty
-            "category_type_cb": 2,           # pronájem
-            "locality_region_id": 10,        # Praha
-            "category_sub_cb": "|".join(str(k) for k in DISPOSITIONS),
-            "czk_price_summary_order2": f"0|{max_rent}",
-            "per_page": PER_PAGE,
-            "page": page,
-            "tms": int(time.time() * 1000),
-        }
-        data = _get(BASE, params)
+    """Vrátí (dict hash_id -> řádek výpisu, kompletní_sweep: bool). Filtruje Praha, 2+kk/2+1/3+kk, nájem ≤ max."""
+    base = {
+        "category_main_cb": 1,         # byty
+        "category_type_cb": 2,         # pronájem
+        "locality_district_id": 47,    # Praha
+        "limit": LIMIT,
+    }
+    # zkusíme poslat i filtry dispozice a ceny – když je API nezná, ignoruje je nebo vrátí 400
+    extra = {"category_sub_cb": "4|5|6", "czk_price_summary_order2": f"0|{max_rent}"}
+    use_extra = True
+    found, complete, offset, total = {}, True, 0, None
+    for page in range(MAX_PAGES):
+        params = {**base, **(extra if use_extra else {}), "offset": offset}
+        data = _get(SEARCH, params, quiet=use_extra and page == 0)
+        if data is None and use_extra and page == 0:
+            print("  API nebere filtry dispozice/ceny – filtruju až u sebe")
+            use_extra = False
+            data = _get(SEARCH, {**base, "offset": 0})
         if data is None:
             complete = False
             break
-        estates = (data.get("_embedded") or {}).get("estates") or []
-        if page == 1:
-            print(f"Sreality hlásí celkem {data.get('result_size')} inzerátů")
-        if not estates:
+        rows = data.get("results") or []
+        total = (data.get("pagination") or {}).get("total", total)
+        if page == 0:
+            print(f"Sreality hlásí celkem {total} inzerátů (filtry v API: {use_extra})")
+            if rows and not _debug_printed["row"]:
+                print("DEBUG klíče řádku výpisu:", json.dumps(_keys_tree(rows[0]), ensure_ascii=False)[:2500])
+                _debug_printed["row"] = True
+        if not rows:
             break
-        new_on_page = 0
-        for e in estates:
-            sid = str(e.get("hash_id") or "")
-            if not sid or sid in found:
+        for row in rows:
+            sid = str(row.get("hash_id") or "")
+            if not sid:
                 continue
-            new_on_page += 1
-            found[sid] = e
-        if new_on_page == 0 or len(estates) < PER_PAGE:
+            sub = row_sub(row)
+            price = row_price(row)
+            if sub not in DISPOSITIONS:
+                continue
+            if price and price > max_rent:
+                continue
+            found[sid] = row
+        offset += len(rows)
+        if (total is not None and offset >= total) or len(rows) < LIMIT or offset + LIMIT > 10000:
             break
         time.sleep(DELAY)
     return found, complete
 
 
-def _item_text(item):
-    v = item.get("value")
-    if isinstance(v, list):
-        return ", ".join(str(x.get("value", x)) if isinstance(x, dict) else str(x) for x in v)
-    return str(v) if v is not None else ""
-
-
 def fetch_detail(sid: str):
     time.sleep(DELAY)
-    return _get(f"{BASE}/{sid}")
+    data = _get(DETAIL.format(sid))
+    if isinstance(data, dict) and isinstance(data.get("result"), dict):
+        data = data["result"]
+    if data and not _debug_printed["detail"]:
+        print("DEBUG klíče detailu:", json.dumps(_keys_tree(data), ensure_ascii=False)[:4000])
+        _debug_printed["detail"] = True
+    return data
 
 
-def parse_listing(sid: str, basic: dict, detail: dict | None):
+def _first(d, *keys):
+    for k in keys:
+        v = d.get(k) if isinstance(d, dict) else None
+        if v not in (None, "", [], {}):
+            return v
+    return None
+
+
+def _find_images(obj, out, depth=0):
+    if depth > 6 or len(out) >= 30:
+        return
+    if isinstance(obj, str):
+        if re.match(r"^(https?:)?//[^\s]+", obj) and re.search(r"sdn\.cz|img|image|foto|photo", obj, re.I) \
+                and not re.search(r"logo|avatar|icon", obj, re.I):
+            url = "https:" + obj if obj.startswith("//") else obj
+            if url not in out:
+                out.append(url)
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            if re.search(r"logo|premise|seller|user|broker|agent|company", str(k), re.I):
+                continue
+            _find_images(v, out, depth + 1)
+    elif isinstance(obj, list):
+        for v in obj:
+            _find_images(v, out, depth + 1)
+
+
+def _params_from(d):
+    """Vrátí dict název -> text z různých možných tvarů parametrů."""
+    params = {}
+    for key in ("params", "items", "parameters", "attributes"):
+        p = d.get(key) if isinstance(d, dict) else None
+        if isinstance(p, list):
+            for it in p:
+                if isinstance(it, dict):
+                    name = it.get("name") or it.get("label") or it.get("key")
+                    val = it.get("value")
+                    if isinstance(val, list):
+                        val = ", ".join(str(_val(x)) for x in val)
+                    elif isinstance(val, dict):
+                        val = val.get("name") or val.get("value")
+                    if name:
+                        params[str(name)] = "" if val is None else str(val)
+        elif isinstance(p, dict):
+            for k, v in p.items():
+                if isinstance(v, dict):
+                    v = v.get("name") if v.get("name") is not None else v.get("value")
+                params[str(k)] = "" if v is None else str(v)
+    return params
+
+
+def _seller(d):
+    for key in ("premise", "premise_info", "company"):
+        p = d.get(key)
+        if isinstance(p, dict) and (p.get("name") or p.get("company_name") or p.get("id")):
+            return False, p.get("name") or p.get("company_name") or ""
+    for key in ("seller", "user", "broker", "contact"):
+        s = d.get(key)
+        if isinstance(s, dict):
+            prem = s.get("premise") or (s.get("_embedded") or {}).get("premise")
+            if isinstance(prem, dict) and prem:
+                return False, prem.get("name") or ""
+            if s.get("company_name") or s.get("company_id") or s.get("premise_id"):
+                return False, s.get("company_name") or ""
+            return True, s.get("user_name") or s.get("name") or ""
+    if d.get("premise_id") or d.get("company_id"):
+        return False, ""
+    is_private = d.get("is_private") or d.get("private_seller")
+    if is_private is not None:
+        return bool(is_private), ""
+    return False, ""  # nevíme → bereme jako RK (provize pak vyjde „nejasné“)
+
+
+def _slug(s):
+    import unicodedata
+    s = unicodedata.normalize("NFKD", s or "")
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+
+
+def parse_listing(sid: str, row: dict, detail: dict | None):
     d = detail or {}
-    name = (d.get("name") or {}).get("value") if isinstance(d.get("name"), dict) else None
-    name = name or basic.get("name") or ""
-    seo = basic.get("seo") or d.get("seo") or {}
-    sub = seo.get("category_sub_cb")
+    loc = row.get("locality") if isinstance(row.get("locality"), dict) else {}
+    dloc = d.get("locality") if isinstance(d.get("locality"), dict) else {}
+    loc = {**dloc, **loc}
+
+    name = _first(row, "advert_name", "name") or _first(d, "advert_name", "name") or ""
+    if isinstance(name, dict):
+        name = name.get("value") or ""
+    sub = row_sub(row) or row_sub(d)
     disp = DISPOSITIONS.get(sub)
     if not disp:
         m = re.search(r"(\d\+(?:kk|1))", name)
         disp = m.group(1) if m else None
-    area = None
-    m = re.search(r"(\d+)\s*m²", name)
-    if m:
-        area = int(m.group(1))
 
-    price = (d.get("price_czk") or basic.get("price_czk") or {}).get("value_raw") or basic.get("price")
-    try:
-        rent = int(price) if price else None
-    except (TypeError, ValueError):
-        rent = None
+    area = _num(_first(d, "usable_area", "floor_area")) or _num(_first(row, "usable_area"))
+    if not area:
+        m = re.search(r"(\d+)\s*m²", name)
+        area = int(m.group(1)) if m else None
 
-    gps = basic.get("gps") or d.get("map") or {}
-    lat, lon = gps.get("lat"), gps.get("lon")
+    rent = row_price(row) or row_price(d)
 
-    items = d.get("items") or []
-    params = {}
-    for it in items:
-        if it.get("name"):
-            params[it["name"]] = _item_text(it)
+    lat = _first(loc, "gps_lat", "lat") or _first(row, "gps_lat")
+    lon = _first(loc, "gps_lon", "lon") or _first(row, "gps_lon")
 
-    description = ((d.get("text") or {}).get("value") or "").strip()
+    parts = [loc.get("city"), loc.get("citypart"), loc.get("street")]
+    locality = ", ".join(p for p in parts if isinstance(p, str) and p) or \
+        " ".join(p for p in [loc.get("city_seo_name"), loc.get("citypart_seo_name")] if p) or ""
 
-    # obrázky – nejdřív z detailu, jinak z výpisu
+    params = _params_from(d)
+    description = _first(d, "advert_description", "description", "text") or row.get("advert_description") or ""
+    if isinstance(description, dict):
+        description = description.get("value") or ""
+    description = str(description).strip()
+
     images = []
-    for img in (d.get("_embedded") or {}).get("images") or []:
-        links = img.get("_links") or {}
-        href = (links.get("view") or links.get("gallery") or links.get("self") or {}).get("href")
-        if href:
-            images.append(href)
+    _find_images(_first(d, "advert_images", "images", "photos", "gallery") or d, images)
     if not images:
-        images = [i.get("href") for i in (basic.get("_links") or {}).get("images") or [] if i.get("href")]
+        _find_images(row, images)
 
-    seller = (d.get("_embedded") or {}).get("seller") or {}
-    premise = ((seller.get("_embedded") or {}).get("premise") or {})
-    is_private = not premise
-    seller_name = premise.get("name") or seller.get("user_name") or ""
+    is_private, seller_name = _seller(d)
 
     def has(key_part):
         for k, v in params.items():
@@ -134,16 +278,28 @@ def parse_listing(sid: str, basic: dict, detail: dict | None):
                 return v
         return None
 
-    balcony_val = has("balk") or has("lodži") or has("teras")
-    balcony = None if balcony_val is None else balcony_val.lower() not in ("false", "ne", "0", "")
-    furnished = has("vybaven")
-    if furnished in ("True", "true"):
-        furnished = "Ano"
-    elif furnished in ("False", "false"):
-        furnished = "Ne"
+    balcony_val = has("balk") or has("lodž") or has("lodz") or has("teras")
+    if balcony_val is None:
+        for k in ("balcony", "loggia", "terrace"):
+            if d.get(k) not in (None, 0, False, ""):
+                balcony_val = "ano"
+    balcony = None if balcony_val is None else str(balcony_val).lower() not in ("false", "ne", "0", "", "none")
+    furnished = has("vybaven") or (_val(d.get("furnished")) if d.get("furnished") is not None else None)
+    furnished = {"True": "Ano", "true": "Ano", "False": "Ne", "false": "Ne",
+                 "1": "Ano", "2": "Ne", "3": "Částečně"}.get(str(furnished), furnished)
+    floor = has("podlaž") or (str(_num(row.get("floor_number"))) + ". patro" if _num(row.get("floor_number")) is not None else None)
 
-    locality = basic.get("locality") or (d.get("locality") or {}).get("value") or ""
-    url = f"https://www.sreality.cz/detail/pronajem/byt/{disp or 'byt'}/{seo.get('locality', 'praha')}/{sid}"
+    city = loc.get("city_seo_name") or "praha"
+    part = "-".join(p for p in [city, loc.get("citypart_seo_name"), loc.get("street_seo_name")] if p)
+    url = f"https://www.sreality.cz/detail/pronajem/byt/{disp or 'byt'}/{part or _slug(locality) or 'praha'}/{sid}"
+
+    fee_text = "\n".join(
+        [f"{k}: {v}" for k, v in params.items()
+         if any(x in k.lower() for x in ("cen", "popl", "nákl", "nakl", "energ", "provize", "pozn", "služ", "sluz"))]
+        + [f"{k}: {d.get(k)}" for k in d if re.search(r"price_note|note|fee|charges|commission", k, re.I)
+           and isinstance(d.get(k), (str, int))]
+        + [description]
+    )
 
     return {
         "id": f"sreality:{sid}",
@@ -159,17 +315,12 @@ def parse_listing(sid: str, basic: dict, detail: dict | None):
         "lon": lon,
         "balcony": balcony,
         "furnished": furnished,
-        "floor": has("podlaží"),
+        "floor": floor,
         "images": images[:15],
         "description": description,
         "params": params,
         "_is_private": is_private,
         "seller_type": "soukromník" if is_private else "RK",
         "seller_name": seller_name,
-        # text, ze kterého se tahají poplatky a provize
-        "_fee_text": "\n".join(
-            [f"{k}: {v}" for k, v in params.items()
-             if any(x in k.lower() for x in ("cen", "popl", "nákl", "energ", "provize", "pozn"))]
-            + [description]
-        ),
+        "_fee_text": fee_text,
     }
