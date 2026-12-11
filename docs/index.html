@@ -229,7 +229,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = s => document.querySelector(s);
 const fmt = n => n == null ? "?" : n.toLocaleString("cs-CZ");
 const imgUrl = u => { u = u || ""; if (u.startsWith("//")) u = "https:" + u;
-  return (u.includes("sdn.cz") && !u.includes("?")) ? u + "?fl=res,800,600,3|shr,,20|jpg,90" : u; };
+  return u.includes("sdn.cz") ? u.split("?")[0] + "?fl=res,749,562,3|shr,,20|jpg,90" : u; };
 const esc = s => (s ?? "").toString().replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let me = null, listings = [], reactions = {}, map = null, markers = null, view = "list";
 const STATUSES = [["nový","🆕 nový"],["volat","📞 volat"],["prohlídka","👀 prohlídka"],["ne","✖ ne"],["skrýt","🙈 skrýt"]];

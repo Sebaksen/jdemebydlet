@@ -161,15 +161,15 @@ def fetch_detail(sid: str):
     return data
 
 
-IMG_PARAMS = "?fl=res,800,600,3|shr,,20|jpg,90"
+IMG_PARAMS = "?fl=res,749,562,3|shr,,20|jpg,90"  # jiné rozměry server odmítá (400)
 
 
 def img_url(u):
     """Obrázky ze sdn.cz se bez parametru velikosti nezobrazí."""
     if u.startswith("//"):
         u = "https:" + u
-    if "sdn.cz" in u and "?" not in u:
-        u += IMG_PARAMS
+    if "sdn.cz" in u:
+        u = u.split("?")[0] + IMG_PARAMS
     return u
 
 
