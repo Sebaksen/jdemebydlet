@@ -95,7 +95,7 @@ COMMISSION_RE = re.compile(
     r"provize|odmen[auy] (rk|realitn|kancelar)|poplatek za zprostredkov|zprostredkovatel(sky|ska) (poplatek|odmena)|"
     r"poplatek (rk|realitni)|smluvni odmena|odmena za zprostredkov|rezervacni poplatek|servisni poplatek"
 )
-ONE_RENT_RE = re.compile(r"(ve vysi|vyse|ve vysi jednoho|odpovida|=)?\s*(1|jeden|jednoho|jedno)\s*(x\s*)?(mesicni(ho)?\s*)?(najm|najem))")
+ONE_RENT_RE = re.compile(r"(ve vysi|vyse|ve vysi jednoho|odpovida|=)?\s*(1|jeden|jednoho|jedno)\s*(x\s*)?(mesicni(ho)?\s*)?(najm|najem)")
 
 
 def parse_commission(text: str, is_private: bool, rent: int | None):
