@@ -163,14 +163,22 @@ def message_for(l):
             f"{icon}\n{link}")
 
 
-ROOMMATE_RE = re.compile(r"spolubydl|podnaj\w* pokoj|pronaj\w* pokoj|pokoj v bytě|pokoj v byte|\broommate|coliving|co-living", re.I)
+# skutečný pronájem pokoje / spolubydlení (ne „byt vhodný i pro spolubydlení“)
+ROOMMATE_TITLE_RE = re.compile(r"spolubydl|pokoj[ue]?\b|\broommate|co-?living|flatshar", re.I)
+ROOMMATE_DESC_RE = re.compile(
+    r"pronaj\w*\s+(\d\s+)?(\w+\s+)?pokoj\w*\s+se\s+sdílen|pronájem\s+(\d\s+)?(\w+\s+)?pokoj[eů]\b|co-?living|flat-?sharing|"
+    r"hled[áa]m[e]?\s+(nov\w+\s+)?spolubydl|do\s+spolubydlení\s+hled|volný\s+pokoj|privátní\s+část|sdílen\w+\s+(kuchyň|koupeln|prostor)",
+    re.I)
 
 
 def is_roommate(l, detail):
-    """Spolubydlení / pronájem jednoho pokoje – nechceme."""
+    """Spolubydlení / pronájem pokoje – nechceme. Byty „vhodné i pro spolubydlení“ necháváme."""
     if isinstance(detail, dict) and (detail.get("roommate") is True or detail.get("offerType") == "coliving"):
         return True
-    return bool(ROOMMATE_RE.search(l.get("title") or "")) or bool(ROOMMATE_RE.search((l.get("description") or "")[:200]))
+    title = (l.get("title") or "").lower()
+    if "bytu" not in title and ROOMMATE_TITLE_RE.search(title):
+        return True
+    return bool(ROOMMATE_DESC_RE.search((l.get("description") or "")[:400]))
 
 
 def build_listing(src, sid, basic, detail):
