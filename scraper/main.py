@@ -10,7 +10,9 @@ import requests
 
 sys.path.insert(0, os.path.dirname(__file__))
 import sreality  # noqa: E402
-from parsing import parse_fees, parse_commission  # noqa: E402
+from parsing import parse_fees, parse_commission, parse_deposit  # noqa: E402
+
+PARSER_VERSION = 2   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
@@ -91,7 +93,32 @@ def message_for(l):
     link = f"{DASHBOARD_URL}/#l={quote(l['id'])}" if DASHBOARD_URL else l["url"]
     return (f"🏠 {l.get('disposition') or ''} {l.get('area_m2') or '?'} m² · {l.get('locality')}\n"
             f"💰 {fmt(total)} Kč celkem ({fmt(l['rent'])} {fees})\n"
+            f"🔐 kauce {fmt(l.get('deposit')) + ' Kč' if l.get('deposit') else 'neuvedena'}\n"
             f"{icon}\n{link}")
+
+
+def build_listing(sid, basic, detail):
+    l = sreality.parse_listing(sid, basic, detail)
+    if l.get("area_m2") and l["area_m2"] < MIN_AREA:
+        return None
+    fee_text = l.pop("_fee_text")
+    is_private = l.pop("_is_private")
+    commission_raw = l.pop("_commission_raw", None)
+    tenant_no_comm = l.pop("_tenant_no_commission", False)
+    l["fees"], l["fees_status"], l["fees_note"] = parse_fees(fee_text, l["rent"])
+    l["commission"], l["commission_amount"], l["commission_note"] = parse_commission(
+        fee_text, is_private, l["rent"])
+    if tenant_no_comm:
+        l["commission"], l["commission_amount"], l["commission_note"] = "bez", None, "dle Sreality nájemník provizi neplatí"
+    elif isinstance(commission_raw, (int, float)) and commission_raw > 0 and l["commission"] != "bez":
+        l["commission"] = "s provizí"
+        l["commission_amount"] = int(commission_raw)
+        l["commission_note"] = f"provize dle Sreality: {int(commission_raw)} Kč"
+    if not l.get("deposit"):
+        l["deposit"] = parse_deposit(l.get("description") or "", l["rent"])
+    l["fingerprint"] = fingerprint(l)
+    l["parser_version"] = PARSER_VERSION
+    return l
 
 
 def main():
@@ -127,21 +154,9 @@ def main():
     new_rows, to_notify = [], []
     for sid in new_ids:
         detail = sreality.fetch_detail(sid)
-        l = sreality.parse_listing(sid, basics[sid], detail)
-        if l.get("area_m2") and l["area_m2"] < MIN_AREA:
+        l = build_listing(sid, basics[sid], detail)
+        if l is None:
             continue
-        fee_text = l.pop("_fee_text")
-        is_private = l.pop("_is_private")
-        commission_raw = l.pop("_commission_raw", None)
-        l["fees"], l["fees_status"], l["fees_note"] = parse_fees(fee_text, l["rent"])
-        l["commission"], l["commission_amount"], l["commission_note"] = parse_commission(
-            fee_text, is_private, l["rent"])
-        # Sreality má i strukturované pole provize – má přednost, když je kladné
-        if isinstance(commission_raw, (int, float)) and commission_raw > 0 and l["commission"] != "bez":
-            l["commission"] = "s provizí"
-            l["commission_amount"] = int(commission_raw)
-            l["commission_note"] = f"provize dle Sreality: {int(commission_raw)} Kč"
-        l["fingerprint"] = fingerprint(l)
         l["first_seen"] = now
         l["last_seen"] = now
         l["active"] = True
@@ -152,9 +167,26 @@ def main():
             to_notify.append(l)
         new_rows.append(l)
         print(f"  + {sid} {l['disposition']} {l['area_m2']} m² nájem {l['rent']} "
-              f"poplatky {l['fees']} ({l['fees_status']}) provize: {l['commission']}")
+              f"poplatky {l['fees']} ({l['fees_status']}) kauce {l['deposit']} provize: {l['commission']}")
     if new_rows:
         upsert(new_rows)
+
+    # 2b) starší záznamy zpracované dřívější verzí pravidel → přepočítat (stav, hlasy a poznámky zůstanou)
+    budget = MAX_DETAILS_PER_RUN - len(new_ids)
+    if budget > 0:
+        old = sb("GET", f"listings?select=id,source_id&source=eq.sreality&active=eq.true"
+                        f"&parser_version=lt.{PARSER_VERSION}&limit={budget}")
+        redo = []
+        for r in old:
+            sid = r["source_id"]
+            if sid not in basics:
+                continue
+            l = build_listing(sid, basics[sid], sreality.fetch_detail(sid))
+            if l:
+                redo.append(l)
+        if redo:
+            upsert(redo)
+            print(f"Přepočítáno starších záznamů: {len(redo)}")
 
     # 3) staré inzeráty, které už ze Sreality zmizely
     if complete:

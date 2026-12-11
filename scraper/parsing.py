@@ -118,3 +118,24 @@ def parse_commission(text: str, is_private: bool, rent: int | None):
     if is_private:
         return "bez", None, "soukromý inzerent"
     return "nejasné", None, "inzeruje RK, o provizi nic"
+
+
+DEPOSIT_RE = re.compile(r"(kauc|jistot|vratn[ay] depozit|depozit)")
+N_RENTS_RE = re.compile(r"(\d|jeden|jednoho|jedne|dva|dvou|dvoj|tri|trojnasob|dvojnasob)\s*(x\s*)?(mesicni(ch|ho)?\s*)?(najm|najemn)")
+WORD_NUM = {"jeden": 1, "jednoho": 1, "jedne": 1, "dva": 2, "dvou": 2, "dvoj": 2, "dvojnasob": 2, "tri": 3, "trojnasob": 3}
+
+
+def parse_deposit(text: str, rent: int | None):
+    """Kauce z textu: částka, nebo „2 nájmy“ → 2 × nájem. Vrací int nebo None."""
+    t = norm(text)
+    for m in DEPOSIT_RE.finditer(t):
+        window = t[m.start(): m.end() + 90]
+        vals = [v for v in amounts_in(window) if 3000 <= v <= 300000]
+        if vals:
+            return vals[0]
+        n = N_RENTS_RE.search(window)
+        if n and rent:
+            k = n.group(1)
+            k = int(k) if k.isdigit() else WORD_NUM.get(k, 1)
+            return k * rent
+    return None

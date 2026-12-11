@@ -161,6 +161,18 @@ def fetch_detail(sid: str):
     return data
 
 
+IMG_PARAMS = "?fl=res,800,600,3|shr,,20|jpg,90"
+
+
+def img_url(u):
+    """Obrázky ze sdn.cz se bez parametru velikosti nezobrazí."""
+    if u.startswith("//"):
+        u = "https:" + u
+    if "sdn.cz" in u and "?" not in u:
+        u += IMG_PARAMS
+    return u
+
+
 def _first(d, *keys):
     for k in keys:
         v = d.get(k) if isinstance(d, dict) else None
@@ -277,9 +289,14 @@ def parse_listing(sid: str, row: dict, detail: dict | None):
     description = str(description).strip()
 
     images = []
-    _find_images(_first(d, "advert_images", "images", "photos", "gallery") or d, images)
+    adv = d.get("advert_images")
+    if isinstance(adv, list):
+        for im in sorted((x for x in adv if isinstance(x, dict)), key=lambda x: x.get("order") or 0):
+            if im.get("url"):
+                images.append(im["url"])
     if not images:
-        _find_images(row, images)
+        _find_images(row.get("advert_images") or row, images)
+    images = [img_url(u) for u in images]
 
     is_private, seller_name = _seller(d)
 
@@ -296,9 +313,15 @@ def parse_listing(sid: str, row: dict, detail: dict | None):
             if d.get(k) not in (None, 0, False, ""):
                 balcony_val = "ano"
     balcony = None if balcony_val is None else str(balcony_val).lower() not in ("false", "ne", "0", "", "none")
-    furnished = has("vybaven") or (_val(d.get("furnished")) if d.get("furnished") is not None else None)
-    furnished = {"True": "Ano", "true": "Ano", "False": "Ne", "false": "Ne",
-                 "1": "Ano", "2": "Ne", "3": "Částečně"}.get(str(furnished), furnished)
+    furnished = None
+    f = d.get("furnished")
+    if isinstance(f, dict) and f.get("value"):
+        furnished = f.get("name")
+    elif f is True:
+        furnished = "Ano"
+    elif has("vybaven"):
+        furnished = has("vybaven")
+    deposit = _num(d.get("refundable_deposit")) or None
     floor = has("podlaž") or (str(_num(row.get("floor_number"))) + ". patro" if _num(row.get("floor_number")) is not None else None)
 
     city = loc.get("city_seo_name") or "praha"
@@ -338,4 +361,6 @@ def parse_listing(sid: str, row: dict, detail: dict | None):
         "seller_name": seller_name,
         "_fee_text": fee_text,
         "_commission_raw": d.get("commission"),
+        "_tenant_no_commission": d.get("tenant_not_pay_commission") is True,
+        "deposit": deposit,
     }

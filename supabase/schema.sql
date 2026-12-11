@@ -33,8 +33,13 @@ create table if not exists listings (
   last_seen        timestamptz default now(),
   active           boolean default true,
   notified         boolean default false,
-  status           text default 'nový'          -- 'nový' | 'volat' | 'prohlídka' | 'ne' | 'skrýt'
+  status           text default 'nový',         -- 'nový' | 'volat' | 'prohlídka' | 'ne' | 'skrýt'
+  deposit          integer,                     -- kauce
+  parser_version   integer default 1
 );
+-- pro databáze založené dřív:
+alter table listings add column if not exists deposit integer;
+alter table listings add column if not exists parser_version integer default 1;
 
 create index if not exists listings_active_idx on listings (active, total);
 create index if not exists listings_fp_idx on listings (fingerprint);
