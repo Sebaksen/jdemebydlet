@@ -10,9 +10,9 @@ import requests
 
 sys.path.insert(0, os.path.dirname(__file__))
 import sreality  # noqa: E402
-from parsing import parse_fees, parse_commission, parse_deposit  # noqa: E402
+from extract import extract  # noqa: E402
 
-PARSER_VERSION = 3   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
+PARSER_VERSION = 4   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
@@ -101,21 +101,11 @@ def build_listing(sid, basic, detail):
     l = sreality.parse_listing(sid, basic, detail)
     if l.get("area_m2") and l["area_m2"] < MIN_AREA:
         return None
-    fee_text = l.pop("_fee_text")
+    l.pop("_fee_text", None)
+    texts = l.pop("_texts")
+    structured = l.pop("_structured")
     is_private = l.pop("_is_private")
-    commission_raw = l.pop("_commission_raw", None)
-    tenant_no_comm = l.pop("_tenant_no_commission", False)
-    l["fees"], l["fees_status"], l["fees_note"] = parse_fees(fee_text, l["rent"])
-    l["commission"], l["commission_amount"], l["commission_note"] = parse_commission(
-        fee_text, is_private, l["rent"])
-    if tenant_no_comm:
-        l["commission"], l["commission_amount"], l["commission_note"] = "bez", None, "dle Sreality nájemník provizi neplatí"
-    elif isinstance(commission_raw, (int, float)) and commission_raw > 0 and l["commission"] != "bez":
-        l["commission"] = "s provizí"
-        l["commission_amount"] = int(commission_raw)
-        l["commission_note"] = f"provize dle Sreality: {int(commission_raw)} Kč"
-    if not l.get("deposit"):
-        l["deposit"] = parse_deposit(fee_text, l["rent"])   # popis + poznámka k ceně
+    l.update(extract(texts, l["rent"], structured, is_private))
     l["fingerprint"] = fingerprint(l)
     l["parser_version"] = PARSER_VERSION
     return l

@@ -122,7 +122,15 @@
   textarea:focus,select:focus{outline:2px solid var(--acc-soft);border-color:var(--acc)}
   .other{font-size:13px;background:var(--acc-soft);border-radius:12px;padding:8px 12px}
   details summary{cursor:pointer;color:var(--mute);font-size:13px;font-weight:500}
-  details p{white-space:pre-wrap;font-size:13px;line-height:1.5}
+  details .desc{white-space:pre-line;font-size:13px;line-height:1.55;margin:10px 0 0;color:#3c423f}
+  .src{display:grid;gap:6px;margin-top:8px}
+  .src div{display:grid;grid-template-columns:70px 1fr;gap:8px;font-size:13px;background:#f6f2ea;border-radius:10px;padding:7px 10px}
+  .src b{font-weight:600;color:var(--mute)}
+  .tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-top:10px;padding-bottom:2px}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs button{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:7px 13px;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap}
+  .tabs button.on{background:var(--terra);border-color:var(--terra);color:#fff}
+  .tabs button i{font-style:normal;opacity:.7;margin-left:4px;font-size:12px}
   .open-link{font-weight:600;font-size:14px;text-decoration:none}
   .open-link:hover{text-decoration:underline}
   #map{height:calc(100vh - 170px);border-radius:var(--r);display:none;box-shadow:var(--shadow)}
@@ -136,6 +144,8 @@
   #login button{width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:#fff;font-weight:600;margin-top:8px;cursor:pointer}
 
   @media (max-width:560px){
+    header{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg)}
+    .card{transition:none}
     .brand{font-size:19px}
     #list{grid-template-columns:1fr;gap:14px}
     main{padding:12px 10px 60px}
@@ -174,6 +184,13 @@
     </select>
     <span class="grow"></span>
     <button class="btn icon" id="refresh" title="Obnovit">↻</button>
+  </div>
+  <div class="tabs" id="tabs">
+    <button data-tab="all">Všechny<i></i></button>
+    <button data-tab="pick">⭐ Náš výběr<i></i></button>
+    <button data-tab="both">💚 Líbí se oběma<i></i></button>
+    <button data-tab="unrated">🆕 Nehodnocené mnou<i></i></button>
+    <button data-tab="rejected">👎 Zamítnuté<i></i></button>
   </div>
   <div id="filters">
     <div class="grp">
@@ -229,7 +246,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = s => document.querySelector(s);
 const fmt = n => n == null ? "?" : n.toLocaleString("cs-CZ");
 const imgUrl = u => { u = u || ""; if (u.startsWith("//")) u = "https:" + u;
-  return u.includes("sdn.cz") ? u.split("?")[0] + "?fl=res,749,562,3|shr,,20|jpg,90" : u; };
+  return u.includes("sdn.cz") ? u.split("?")[0] + "?fl=res,400,300,3|shr,,20|webp,60" : u; };
 const esc = s => (s ?? "").toString().replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let me = null, listings = [], reactions = {}, map = null, markers = null, view = "list";
 const STATUSES = [["nový","🆕 nový"],["volat","📞 volat"],["prohlídka","👀 prohlídka"],["ne","✖ ne"],["skrýt","🙈 skrýt"]];
@@ -257,7 +274,7 @@ $("#logout").onclick = async () => { await sb.auth.signOut(); location.reload();
 // ---------- data ----------
 async function load(){
   $("#count").textContent = "načítám…";
-  const cols = "id,url,title,disposition,area_m2,rent,fees,fees_status,fees_note,total,deposit,commission,commission_amount,commission_note,seller_type,seller_name,locality,lat,lon,balcony,furnished,floor,images,description,first_seen,last_seen,active,status";
+  const cols = "id,url,title,disposition,area_m2,rent,fees,fees_status,fees_note,total,deposit,deposit_note,commission,commission_amount,commission_note,seller_type,seller_name,locality,lat,lon,balcony,furnished,floor,images,description,first_seen,last_seen,active,status";
   let all = [], from = 0;
   while (true){
     const { data, error } = await sb.from("listings").select(cols).order("first_seen",{ascending:false}).range(from, from+999);
@@ -308,6 +325,22 @@ $("#resetF").onclick = () => {
   updateSliders(); render();
 };
 
+// ---------- záložky podle hlasů ----------
+const votesOf = l => Object.values(reactions[l.id] || {}).map(r => r.vote).filter(v => v === 1 || v === -1);
+const TABS = {
+  all: l => true,
+  pick: l => { const v = votesOf(l); return v.includes(1) && !v.includes(-1); },          // aspoň jeden 👍, nikdo 👎
+  both: l => Object.keys(NAMES).every(em => reactions[l.id]?.[em]?.vote === 1),          // oba 👍
+  unrated: l => ![1, -1].includes(reactions[l.id]?.[me]?.vote),
+  rejected: l => votesOf(l).includes(-1),
+};
+let tab = localStorage.getItem("jdb-tab") || "all";
+if (!TABS[tab]) tab = "all";
+document.addEventListener("click", e => {
+  const b = e.target.closest("#tabs button"); if (!b) return;
+  tab = b.dataset.tab; localStorage.setItem("jdb-tab", tab); render();
+});
+
 function filtered(){
   const f = getFilters();
   localStorage.setItem("jdb-filters", JSON.stringify(f));
@@ -319,7 +352,7 @@ function filtered(){
     disp: (a,b)=> (a.disposition||"").localeCompare(b.disposition||"") || a.total-b.total,
     ppm: (a,b)=> ppm(a)-ppm(b)
   };
-  return listings.filter(l =>
+  const base = listings.filter(l =>
     f.comm.includes(l.commission) &&
     f.disp.includes(l.disposition) &&
     l.total <= f.maxTotal &&
@@ -329,7 +362,14 @@ function filtered(){
     (f.unknown || l.fees_status !== "neuvedeno") &&
     (f.hidden || !["ne","skrýt"].includes(l.status)) &&
     (f.gone || l.active)
-  ).sort(sorters[f.sort]);
+  );
+  // záložky podle hlasů
+  const counts = {}; Object.keys(TABS).forEach(t => counts[t] = base.filter(TABS[t]).length);
+  document.querySelectorAll("#tabs button").forEach(b => {
+    b.classList.toggle("on", b.dataset.tab === tab);
+    b.querySelector("i").textContent = counts[b.dataset.tab];
+  });
+  return base.filter(TABS[tab]).sort(sorters[f.sort]);
 }
 
 // ---------- vykreslení ----------
@@ -349,7 +389,10 @@ function commTag(l){
 function card(l){
   const r = reactions[l.id] || {}, mine = r[me] || {};
   const others = Object.values(r).filter(x => x.user_email !== me);
-  const imgs = (l.images||[]).slice(0,10).map(src=>`<img loading="lazy" referrerpolicy="no-referrer" src="${esc(imgUrl(src))}" alt="">`).join("") || `<div class="empty" style="padding:30px">bez fotek</div>`;
+  // jen první fotka se načte hned, další až při posunu galerie (šetří paměť na mobilu)
+  const imgs = (l.images||[]).slice(0,10).map((src,i)=> i===0
+      ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(imgUrl(src))}" alt="">`
+      : `<img decoding="async" referrerpolicy="no-referrer" data-src="${esc(imgUrl(src))}" alt="">`).join("") || `<div class="empty" style="padding:30px">bez fotek</div>`;
   const votesOthers = others.map(o => `${esc(nameOf(o.user_email))}: ${o.vote===1?"👍":o.vote===-1?"👎":"–"}`).join(" · ");
   const notesOthers = others.filter(o=>o.note).map(o=>`<div class="other"><b>${esc(nameOf(o.user_email))}:</b> ${esc(o.note)}</div>`).join("");
   const n = (l.images||[]).length;
@@ -381,20 +424,50 @@ function card(l){
       </div>
       ${notesOthers}
       <textarea placeholder="Tvoje poznámka…" data-note="${esc(l.id)}">${esc(mine.note||"")}</textarea>
-      <details><summary>Popis, poplatky a provize</summary>
-        <p><b>Provize:</b> ${esc(l.commission_note)}\n<b>Poplatky:</b> ${esc(l.fees_note)||"–"}\n\n${esc(l.description)}</p>
+      <details><summary>Odkud jsou údaje + celý popis</summary>
+        <div class="src">
+          <div><b>Poplatky</b><span>${esc(l.fees_note)||"v inzerátu nenalezeno"}</span></div>
+          <div><b>Kauce</b><span>${esc(l.deposit_note)||"v inzerátu nenalezeno"}</span></div>
+          <div><b>Provize</b><span>${esc(l.commission_note)||"–"}</span></div>
+        </div>
+        <p class="desc">${esc(l.description)}</p>
       </details>
       <a class="open-link" href="${esc(l.url)}" target="_blank" rel="noopener">Otevřít na Sreality ↗</a>
     </div>
   </article>`;
 }
+// karty se vykreslují po dávkách – stovky karet najednou shodí Safari na iPhonu
+const PAGE = 24;
+let current = [], shown = 0;
 function render(){
   const items = filtered();
+  current = items; shown = 0;
   $("#count").textContent = `${items.length} bytů`;
-  $("#list").innerHTML = items.length ? items.map(card).join("")
+  $("#list").innerHTML = items.length ? ""
     : `<div class="empty"><b>Zatím nic</b>${listings.length ? "Žádný byt neodpovídá filtrům." : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
+  more();
   if (view === "map") drawMap(items);
 }
+
+function more(){
+  const next = current.slice(shown, shown + PAGE);
+  if (!next.length) return;
+  $("#more")?.remove();
+  $("#list").insertAdjacentHTML("beforeend", next.map(card).join(""));
+  shown += next.length;
+  if (shown < current.length){
+    $("#list").insertAdjacentHTML("beforeend", `<button class="btn" id="more" style="grid-column:1/-1;justify-self:center">Načíst další (${current.length - shown})</button>`);
+    moreObs.observe($("#more"));
+  }
+}
+const moreObs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting){ moreObs.unobserve(e.target); more(); } }), {rootMargin: "600px"});
+document.addEventListener("click", e => { if (e.target.id === "more") more(); });
+// další fotky v galerii až při posunu
+document.addEventListener("scroll", e => {
+  const p = e.target; if (!p.classList || !p.classList.contains("pics")) return;
+  const i = Math.round(p.scrollLeft / p.clientWidth);
+  [i, i + 1].forEach(k => { const img = p.children[k]; if (img && img.dataset.src){ img.src = img.dataset.src; delete img.dataset.src; } });
+}, true);
 
 // ---------- mapa ----------
 function drawMap(items){
@@ -427,13 +500,13 @@ document.addEventListener("click", async e => {
   if (b.dataset.st){
     const l = listings.find(x=>x.id===id); l.status = b.dataset.st;
     await sb.from("listings").update({status:l.status}).eq("id",id);
-    render(); highlight(id, false);
+    refreshCard(id);
   }
   if (b.dataset.vote){
     const v = +b.dataset.vote, cur = reactions[id]?.[me]?.vote;
     const vote = cur === v ? null : v;
     await saveReaction(id, { vote });
-    render(); highlight(id, false);
+    refreshCard(id);
   }
 });
 document.addEventListener("focusout", async e => {
@@ -465,6 +538,10 @@ function focusFromHash(){
     if (l) $("#list").insertAdjacentHTML("afterbegin", card(l));
   }
   highlight(id, true);
+}
+function refreshCard(id){   // překreslí jen jednu kartu, ať se seznam neposkočí nahoru
+  const el = document.getElementById("c-"+id), l = listings.find(x => x.id === id);
+  if (el && l) el.outerHTML = card(l);
 }
 function highlight(id, scroll){
   const el = document.getElementById("c-"+id); if (!el) return;

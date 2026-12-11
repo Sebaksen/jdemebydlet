@@ -359,8 +359,10 @@ def parse_listing(sid: str, row: dict, detail: dict | None):
         "_is_private": is_private,
         "seller_type": "soukromník" if is_private else "RK",
         "seller_name": seller_name,
-        "_fee_text": fee_text,
-        "_commission_raw": d.get("commission"),
-        "_tenant_no_commission": d.get("tenant_not_pay_commission") is True,
-        "deposit": deposit,
+        "_texts": [t for t in [
+            f"Poplatky: {col}" if isinstance(col, str) and col.strip() else None,
+            f"Poznámka k ceně: {d.get('price_note')}" if isinstance(d.get("price_note"), str) and d.get("price_note").strip() else None,
+            description] if t],
+        "_structured": {"deposit": deposit, "commission": d.get("commission"),
+                        "tenant_not_pay_commission": d.get("tenant_not_pay_commission")},
     }
