@@ -16,7 +16,7 @@ from extract import extract  # noqa: E402
 
 SOURCES = [sreality, bezrealitky]   # další portály se přidávají sem
 
-PARSER_VERSION = 4   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
+PARSER_VERSION = 5   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SERVICE_KEY"]

@@ -41,6 +41,17 @@ Energetická třída E."""], 25000, {}, False,
   dict(fees=2500, fees_status="částečně")),
  ("Palackého – poznámka k ceně", ["Poznámka k ceně: + provize 25 000 Kč + vratná kauce 30 000 Kč", "Nabízíme k pronájmu byt o dispozici 2+1 a celkové podlahové ploše 70 m², situovaný ve 3. nadzemním podlaží."], 25000, {"commission": 25000.0}, False,
   dict(fees=None, fees_status="neuvedeno", deposit=30000, commission="s provizí", commission_amount=25000)),
+  # --- skutečné inzeráty ze Sreality, kde starší pravidla chybovala ---
+ ("třiceti tisíc", ["Byt je dobře tepelně izolovaný díky novým oknům a zateplení domu. Vratná kauce je ve výši třiceti tisíc. V případě zájmu o prohlídku bytu mně neváhejte kontaktovat. Ev. číslo: 658370."], 19900, {}, False,
+  dict(deposit=30000)),
+ ("kauce a provize ve výši 1 nájmu", ["Nájemné 27.000,- Kč + poplatky 4.000,- Kč a převod elektřiny na nájemce. Kauce a provize RK ve výši 1 nájmu. K nastěhování od 1.1.2027, případně dle dohody dříve."], 27000, {}, False,
+  dict(fees=4000, fees_status="částečně", deposit=27000, commission="s provizí", commission_amount=27000)),
+ ("odpovídá dvěma nájmům", ["Poplatky za služby jsou 6 000 Kč měsíčně. Vratná kauce odpovídá dvěma měsíčním nájmům. Zájemce bere na vědomí provizi realitní kanceláře ve výši jednoho měsíčního nájmu + DPH."], 24000, {}, False,
+  dict(fees=6000, deposit=48000, commission="s provizí", commission_amount=24000)),
+ ("MĚSÍČNÍ PLATBY – částka před popiskem", ["Byt je vybavený. V ceně služeb je i internet. MĚSÍČNÍ PLATBY: 22.500,- Kč nájemné 5.500,- Kč záloha na služby (vodné, stočné, výtah, společná spotřeba elektřiny, komunální odpad, úklid domu, internet ) + vlastní spotřeba elektřiny a plynu cca 1.500,- Kč/měs. převod smlouvy na nájemce KAUCE/JISTOTA: 30.000,- Kč úhrada při podpisu nájemní smlouvy nebo možnost rozdělení do 2 splátek s nájemným ODMĚNA RK za zprostředkování (hradí nájemce): 20.000,- Kč"], 22500, {}, False,
+  dict(fees=7000, fees_status="částečně", deposit=30000, commission="s provizí", commission_amount=20000)),
+ ("kauce v obvyklé výši = neuvedeno", ["Provize RK a kauce pro majitele jsou v obvyklé výši."], 28800, {}, False,
+  dict(deposit=None, commission="s provizí", commission_amount=None)),
  ("tis. Kč", ["Kauce 40 tis. Kč, poplatky 4 tis."], 25000, {}, False, dict(deposit=40000, fees=4000)),
 ]
 

@@ -20,6 +20,33 @@ def norm(s: str) -> str:
     return s.lower().replace(" ", " ").replace(" ", " ")
 
 
+# ---------- slovní částky („třiceti tisíc“ → 30000 kc) ----------
+_TENS = {"deset": 10, "dvacet": 20, "tricet": 30, "ctyricet": 40, "padesat": 50, "sedesat": 60,
+         "sedmdesat": 70, "osmdesat": 80, "devadesat": 90}
+_UNITS = {"jedn": 1, "dv": 2, "tr": 3, "ctyr": 4, "pet": 5, "sest": 6, "sedm": 7, "osm": 8, "devet": 9}
+_TEENS = {"jedenact": 11, "dvanact": 12, "trinact": 13, "ctrnact": 14, "patnact": 15, "sestnact": 16,
+          "sedmnact": 17, "osmnact": 18, "devatenact": 19}
+WORD_THOUSANDS_RE = re.compile(
+    r"\b(?:(" + "|".join(_TENS) + r")(?:i|ti)?(?:\s+(?:a\s+)?(jedn\w*|dv\w*|tr\w*|ctyr\w*|pet\w*|sest\w*|sedm\w*|osm\w*|devet\w*))?"
+    r"|(" + "|".join(_TEENS) + r")\w*|(pet|sest|sedm|osm|devet)\w*)\s+tisic\w*")
+
+
+def _words_to_num(m):
+    if m.group(1):
+        v = _TENS[m.group(1)]
+        if m.group(2):
+            v += next((n for k, n in _UNITS.items() if m.group(2).startswith(k)), 0)
+    elif m.group(3):
+        v = _TEENS[m.group(3)]
+    else:
+        v = _UNITS.get(m.group(4)[:4], None) or _UNITS.get(m.group(4)[:3], 0)
+    return f"{v * 1000} kc"
+
+
+def nnorm(s):
+    return WORD_THOUSANDS_RE.sub(_words_to_num, norm(s))
+
+
 # ---------- rozdělení textu na věty (původní znění + normalizované) ----------
 SPLIT_RE = re.compile(r"\n+|;|(?<=[^\d\s.])\.(?=\s|$)|(?<=\d)\.(?=\s+[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])|•|\s[–—]\s(?=[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])")
 
@@ -29,7 +56,7 @@ def clauses(text: str):
     for part in SPLIT_RE.split(text or ""):
         part = (part or "").strip(" \t-–—•*:")
         if len(part) >= 3:
-            out.append((part, norm(part)))
+            out.append((part, nnorm(part)))
     return out
 
 
@@ -40,27 +67,27 @@ KW = [
     ("commission", r"\bproviz\w*|\bodmen\w*|\bzprostredkov\w*|\bmakler\w*|\brezervacni poplat\w*|\bservisni poplat\w*|\bpoplatek (pro |za )?(rk|realitni)\b"),
     ("fees", r"\bpoplat\w*|\bzaloh\w*|\bsluzb\w*|\bnaklad\w*|\benergi\w*|\brezi\w*"),
     ("fee_part", r"\belektr\w*|\bplyn\w*|\bvod\w*|\btepl\w*|\btopen\w*|\bsvj\b|\binternet\w*|\buklid\w*|\bodpad\w*|\bvytah\w*|\bosvetl\w*|\bspolecn\w* prostor\w*"),
-    ("rent", r"\bnajem\w*|\bnajm\w*|\bcena\b|\bcenu\b|\bcelkem\b"),
+    ("rent", r"\bnajem\b|\bnajemne\w*|\bnajm(?:u|y|em|um|ech|a)?\b|\bcena\b|\bcenu\b|\bcelkem\b"),
     ("ignore", r"\bfond oprav\w*|\bdan\w*|\bcena za m2|\bcena/m2|\bstrhn\w*"),
 ]
 KW_RE = [(c, re.compile(r)) for c, r in KW]
 
 AMOUNT_RE = re.compile(
     r"(?<![\d+])(\d{1,3}(?:[ .,']\d{3})+|\d+)(?:[,.]-{1,2}|,00)?\s*(kc|czk|korun|,-|tis\.?|tisic)?(?!\s*(?:m2|m²|m\b|%|let|rok|min|km|osob|np\b|\.\s*np|patr|podlaz|kw|mb|gb|x\b|×|krat|nasob|mesic|najm|najem))")
-NUM = r"(\d+(?:[,.]5)?|jeden|jednoho|jedne|jedno|jedna|dva|dve|dvou|tri|trech|ctyri|ctyr|pul)"
+NUM = r"(\d+(?:[,.]5)?|jeden|jednoho|jednomu|jedne|jedno|jedna|dva|dve|dvou|dvema|tri|trech|trem|ctyri|ctyr|ctyrem|pul)"
 MULT_RE = [
     re.compile(NUM + r"\s*(?:x|×|krat|nasob\w*)?\s*(?:-\s*)?(?:mesicni\w*\s*)?(?:najm\w*|najem\w*|mesic\w*|mes\b\.?)"),
     re.compile(r"(jednomesicni|dvoumesicni|trimesicni|pulmesicni|dvojnasob\w*|trojnasob\w*)"),
 ]
 ONE_RENT_RE = re.compile(r"(ve vysi|vyse|odpovida|odpovidajici|=)\s*(jednoho\s*)?(mesicniho\s*)?(najm\w*|najem\w*)")
-WORDNUM = {"jeden": 1, "jednoho": 1, "jedne": 1, "jedno": 1, "jedna": 1, "jednomesicni": 1,
-           "dva": 2, "dve": 2, "dvou": 2, "dvoumesicni": 2, "dvojnasob": 2,
-           "tri": 3, "trech": 3, "trimesicni": 3, "trojnasob": 3, "ctyri": 4, "ctyr": 4,
+WORDNUM = {"jednomesicni": 1, "jednomu": 1, "jednoho": 1, "jeden": 1, "jedne": 1, "jedno": 1, "jedna": 1,
+           "dvoumesicni": 2, "dvojnasob": 2, "dvema": 2, "dvou": 2, "dva": 2, "dve": 2,
+           "trimesicni": 3, "trojnasob": 3, "trech": 3, "trem": 3, "tri": 3, "ctyrem": 4, "ctyri": 4, "ctyr": 4,
            "pul": 0.5, "pulmesicni": 0.5}
 
 PER_PERSON_RE = re.compile(r"/\s*os\b|/\s*osob[ua]\b|\bna osobu\b|\bza osobu\b|\bna 1 osobu\b|\bkazdou osobu\b|\bosoba/")
 INCLUDED_RE = re.compile(r"(vcetne|vc\.|v cene (je|jsou)|cena zahrnuje|i s)\s*(vsech\s*)?(poplatk|energi|sluzeb|zaloh|naklad)")
-UNQUANT_RE = re.compile(r"\+\s*(poplatky|energie|elektrina|elektrinu|sluzby|zalohy|plyn|naklady|el\.)\b|dle (skutecne )?spotreby|podle spotreby|prepis (odbern\w* mist\w*|energi\w*|elektr\w*)|prevod energi\w*|vlastni smlouv\w*|prepis\w* na (najemce|najemnika|noveho|vas)")
+UNQUANT_RE = re.compile(r"\+\s*(poplatky|energie|elektrina|elektrinu|sluzby|zalohy|plyn|naklady|el\.)\b|dle (skutecne )?spotreby|podle spotreby|prepis (odbern\w* mist\w*|energi\w*|elektr\w*)|prevod energi\w*|vlastni smlouv\w*|prepis\w* na (najemce|najemnika|noveho|vas)|prevod\w* (smluv\w*|smlouv\w*|elektr\w*|energi\w*|plyn\w*)\b")
 
 NO_COMMISSION_RE = re.compile(
     r"bez (rk |realitni (kancelare|kancelar) )?provize|bez provize|bez rk\b|bez realitk\w*|bez zprostredkov\w*|nejsem rk|nejsem realitn\w*|neni rk\b|"
@@ -99,7 +126,7 @@ def _keywords(n):
 
 
 def _values(n, rent):
-    """Najde hodnoty ve větě: (pozice, typ, číslo). typ = 'amount' | 'mult'."""
+    """Najde hodnoty ve větě: (start, konec, typ, číslo, je_to_peníze)."""
     vals = []
     for m in AMOUNT_RE.finditer(n):
         raw, unit = m.group(1), m.group(2) or ""
@@ -112,37 +139,76 @@ def _values(n, rent):
         before = n[max(0, m.start() - 6): m.start()]
         if re.search(r"(\+420|tel|\d{3} )\s*$", before) or len(digits) >= 7:
             continue   # telefon, kód
+        if re.match(r"\d{1,2}\.\d{1,2}\.", n[m.start():m.start() + 8]):
+            continue   # datum 1.1.2027
         money = bool(unit) or v >= 1000 or re.search(r"[,.]-", m.group(0))
-        vals.append((m.start(), "amount", v, bool(money)))
+        vals.append((m.start(), m.end(), "amount", v, bool(money)))
     if rent:
         for rx in MULT_RE:
             for m in rx.finditer(n):
                 k = _mult(m.group(1))
                 if k and 0.5 <= k <= 4:
-                    vals.append((m.start(), "mult", int(round(k * rent)), True))
+                    vals.append((m.start(), m.end(), "mult", int(round(k * rent)), True))
         for m in ONE_RENT_RE.finditer(n):
-            vals.append((m.start() + 1, "mult", rent, True))
+            vals.append((m.start() + 1, m.end(), "mult", rent, True))
     return sorted(vals)
 
 
+JOIN_RE = re.compile(r"^\s*(?:a|i|,|/|\+|a\s+take)\s*$")
+
+
 def _assign(n, rent):
-    """Každé hodnotě přiřadí kategorii podle nejbližšího předcházejícího klíčového slova."""
+    """Každé hodnotě přiřadí kategorii (případně víc, „kauce a provize ve výši 1 nájmu“)."""
     kws = _keywords(n)
+    vals = _values(n, rent)
     out = []
-    for pos, typ, v, money in _values(n, rent):
-        prev = [k for k in kws if k[1] <= pos + 1 and pos - k[1] <= 70]
-        cat = prev[-1][2] if prev else None
-        if cat is None:   # „5 500 Kč poplatky“ – slovo hned za částkou
-            nxt = [k for k in kws if k[0] >= pos and k[0] - pos <= 25]
-            cat = nxt[0][2] if nxt else None
+    for vs, ve, typ, v, money in vals:
+        prev = [k for k in kws if k[1] <= vs + 1]
+        nxt = [k for k in kws if k[0] >= ve - 1]
+        pk = prev[-1] if prev and vs - prev[-1][1] <= 70 else None
+        nk = nxt[0] if nxt and nxt[0][0] - ve <= 25 else None
+        g_prev = vs - pk[1] if pk else 999
+        g_next = nk[0] - ve if nk else 999
+        chosen = pk
+        if nk and g_next <= 4:
+            # rozvržení „5 500 Kč záloha“: popisek hned za částkou; předchozí popisek už má
+            # svou částku těsně před sebou → tahle patří k následujícímu
+            prev_has_value = pk is not None and any(0 <= pk[0] - e <= 6 for s0, e, *_ in vals if e <= pk[0])
+            if pk is None or prev_has_value or g_prev > 40:
+                chosen = nk
+        if chosen is None and nk:
+            chosen = nk
         # „dvouměsíční kauce“: násobek těsně před slovem kauce
-        if typ == "mult" and cat != "deposit":
-            nxt = [k for k in kws if k[0] >= pos and k[0] - pos <= 22 and k[2] == "deposit"]
-            if nxt:
-                cat = "deposit"
-        if cat:
-            out.append((cat, typ, v, money, pos))
+        if typ == "mult" and (chosen is None or chosen[2] != "deposit"):
+            dk = [k for k in kws if k[0] >= vs and k[0] - vs <= 22 and k[2] == "deposit"]
+            if dk:
+                chosen = dk[0]
+        if not chosen:
+            continue
+        cats = [chosen[2]]
+        # sdílená hodnota: „kauce a provize RK ve výši 1 nájmu“, „kauce/jistota“
+        i = kws.index(chosen)
+        while i > 0 and JOIN_RE.match(n[kws[i - 1][1]:kws[i][0]]):
+            i -= 1
+            if kws[i][2] not in cats:
+                cats.append(kws[i][2])
+        for c in cats:
+            out.append((c, typ, v, money, vs))
     return out
+
+
+def _snip_at(orig, pos):
+    """Krátký výřez původního textu kolem nalezené hodnoty."""
+    orig = orig.replace("\n", " ")
+    if len(orig) <= 170:
+        return re.sub(r"\s+", " ", orig).strip()
+    a = max(0, pos - 70)
+    b = min(len(orig), pos + 70)
+    while a > 0 and orig[a - 1] not in " ,.;:(":
+        a -= 1
+    while b < len(orig) and orig[b] not in " ,.;)":
+        b += 1
+    return ("…" if a > 0 else "") + re.sub(r"\s+", " ", orig[a:b]).strip() + ("…" if b < len(orig) else "")
 
 
 def _snip(orig):
@@ -154,7 +220,7 @@ def extract(texts, rent, structured=None, is_private=False):
     """texts: seznam textů (poznámka k ceně, náklady, popis…), structured: dict s poli portálu."""
     st = structured or {}
     full = "\n".join(t for t in texts if t)
-    nfull = norm(full)
+    nfull = nnorm(full)
     cls = clauses(full)
 
     res = {"fees": None, "fees_status": "neuvedeno", "fees_note": "",
@@ -169,18 +235,18 @@ def extract(texts, rent, structured=None, is_private=False):
         mz = re.search(r"\bz toho\b|\bv tom\b", in_paren)
         if mz:
             breakdown_from = mz.start()
-        found = False
+        found, fpos = False, 0
         for cat, typ, v, money, pos in _assign(in_paren, rent):
             if typ != "amount" or not (100 <= v <= 20000) or v == rent:
                 continue
             if breakdown_from is not None and pos > breakdown_from:
                 continue
             if cat == "fees":
-                totals.append(v); found = True
+                totals.append(v); found = True; fpos = fpos or pos
             elif cat == "fee_part":
-                parts.append(v); found = True
+                parts.append(v); found = True; fpos = fpos or pos
         if found:
-            notes.append(_snip(orig))
+            notes.append(_snip_at(orig, fpos))
             if PER_PERSON_RE.search(n):
                 per_person = True
     fs = st.get("fees")
@@ -212,7 +278,7 @@ def extract(texts, rent, structured=None, is_private=False):
             hit = [(pos, v) for cat, typ, v, money, pos in _assign(n, rent)
                    if cat == "deposit" and money and 3000 <= v <= 300000]
             if hit:
-                res.update(deposit=hit[0][1], deposit_note=_snip(orig)); break
+                res.update(deposit=hit[0][1], deposit_note=_snip_at(orig, hit[0][0])); break
 
     # ---------- provize ----------
     comm_struct = st.get("commission")
@@ -224,10 +290,10 @@ def extract(texts, rent, structured=None, is_private=False):
     else:
         amount, note = None, ""
         for orig, n in cls:
-            hit = [v for cat, typ, v, money, pos in _assign(n, rent)
+            hit = [(pos, v) for cat, typ, v, money, pos in _assign(n, rent)
                    if cat == "commission" and money and 1000 <= v <= 200000]
             if hit:
-                amount, note = hit[0], _snip(orig); break
+                amount, note = hit[0][1], _snip_at(orig, hit[0][0]); break
         if amount is None and isinstance(comm_struct, (int, float)) and comm_struct > 0:
             amount, note = int(comm_struct), "údaj portálu (pole Provize)"
         if amount is not None:
