@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import sreality  # noqa: E402
 from parsing import parse_fees, parse_commission, parse_deposit  # noqa: E402
 
-PARSER_VERSION = 2   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
+PARSER_VERSION = 3   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
@@ -115,7 +115,7 @@ def build_listing(sid, basic, detail):
         l["commission_amount"] = int(commission_raw)
         l["commission_note"] = f"provize dle Sreality: {int(commission_raw)} Kč"
     if not l.get("deposit"):
-        l["deposit"] = parse_deposit(l.get("description") or "", l["rent"])
+        l["deposit"] = parse_deposit(fee_text, l["rent"])   # popis + poznámka k ceně
     l["fingerprint"] = fingerprint(l)
     l["parser_version"] = PARSER_VERSION
     return l

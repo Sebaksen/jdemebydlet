@@ -95,7 +95,7 @@ COMMISSION_RE = re.compile(
     r"provize|odmen[auy] (rk|realitn|kancelar)|poplatek za zprostredkov|zprostredkovatel(sky|ska) (poplatek|odmena)|"
     r"poplatek (rk|realitni)|smluvni odmena|odmena za zprostredkov|rezervacni poplatek|servisni poplatek"
 )
-ONE_RENT_RE = re.compile(r"(ve vysi|vyse|ve vysi jednoho|odpovida|=)?\s*(1|jeden|jednoho|jedno)\s*(x\s*)?(mesicni(ho)?\s*)?(najm|najemne)")
+ONE_RENT_RE = re.compile(r"(ve vysi|vyse|ve vysi jednoho|odpovida|=)?\s*(1|jeden|jednoho|jedno)\s*(x\s*)?(mesicni(ho)?\s*)?(najm|najem))")
 
 
 def parse_commission(text: str, is_private: bool, rent: int | None):
@@ -120,22 +120,81 @@ def parse_commission(text: str, is_private: bool, rent: int | None):
     return "nejasné", None, "inzeruje RK, o provizi nic"
 
 
-DEPOSIT_RE = re.compile(r"(kauc|jistot|vratn[ay] depozit|depozit)")
-N_RENTS_RE = re.compile(r"(\d|jeden|jednoho|jedne|dva|dvou|dvoj|tri|trojnasob|dvojnasob)\s*(x\s*)?(mesicni(ch|ho)?\s*)?(najm|najemn)")
-WORD_NUM = {"jeden": 1, "jednoho": 1, "jedne": 1, "dva": 2, "dvou": 2, "dvoj": 2, "dvojnasob": 2, "tri": 3, "trojnasob": 3}
+DEPOSIT_KW = re.compile(r"kauc\w*|jistot\w*|jistin\w*|vratn\w* (zaloh\w*|depozit\w*)|depozit\w*|zabezpecovac\w*")
+NO_DEPOSIT = re.compile(r"\b(bez|zadn[aey]|nepozadujeme|nevyzadujeme)\W{0,3}(vratn\w* )?(kauc|jistot)|(kauc\w*|jistot\w*)[^.\n\d]{0,15}\b(neni|nepozad\w*|nevyzad\w*|nebude|neplati se|zadn\w*)\b|(kauc\w*|jistot\w*)\W{0,3}\b0\b\s*(kc|,-)")
+WORDNUM = {"jeden": 1, "jednoho": 1, "jedne": 1, "jedno": 1, "jedna": 1, "jednomesicni": 1,
+           "dva": 2, "dve": 2, "dvou": 2, "dvoj": 2, "dvoumesicni": 2, "dvojnasob": 2, "dvojnasobek": 2, "dvojnasobku": 2,
+           "tri": 3, "trech": 3, "troj": 3, "trimesicni": 3, "trojnasobek": 3, "trojnasobku": 3,
+           "ctyr": 4, "ctyri": 4, "pul": 0.5, "pulmesicni": 0.5}
+NUM = r"(\d+(?:[,.]5)?|jeden|jednoho|jedne|jedno|jedna|dva|dve|dvou|dvoj|tri|trech|troj|ctyri|ctyr|pul)"
+MULT_PATTERNS = [
+    # „2 nájmy“, „1 měsíční nájem“, „2x nájem“, „dvou měsíčních nájmů“, „2 měsíce“, „1 nájemné“
+    re.compile(NUM + r"\s*(?:x|×|krat|nasob\w*)?\s*(?:-\s*)?(?:mesicni\w*\s*)?(?:najm\w*|najem\w*|mesic\w*|mes\.)"),
+    # „jednoměsíční / dvouměsíční nájem“, „dvojnásobek nájmu“
+    re.compile(r"(jednomesicni|dvoumesicni|trimesicni|pulmesicni|dvojnasob\w*|trojnasob\w*)"),
+]
+ONE_RENT = re.compile(r"(ve vysi|vyse|odpovida|=|:)\s*(mesicniho\s*|jednoho\s*)?(najm\w*|najem\w*)")
+
+
+def _mult_value(tok):
+    tok = tok.strip()
+    if re.match(r"^\d", tok):
+        return float(tok.replace(",", "."))
+    for k, v in WORDNUM.items():
+        if tok.startswith(k):
+            return v
+    return None
+
+
+def _segment_after(t, start):
+    """Text za klíčovým slovem do konce věty (max ~140 znaků)."""
+    seg = t[start:start + 140]
+    lead = re.match(r"[\s:=\-–—]*", seg).end()   # oddělovač hned za slovem „kauce“ nevadí
+    seg = " " + seg[lead:]
+    m = re.search(r"\n|;|(?<!\d)\.(?!\d)|\s[-–]\s(?=[a-z])", seg)
+    return seg[:m.start()] if m else seg
 
 
 def parse_deposit(text: str, rent: int | None):
-    """Kauce z textu: částka, nebo „2 nájmy“ → 2 × nájem. Vrací int nebo None."""
+    """Kauce z textu inzerátu.
+
+    Umí: „kauce 50 000 Kč“, „kauce 1 měsíční nájem“, „kauce ve výši 2 nájmů“, „2x nájem“,
+    „dvouměsíční kauce“, „kauce ve výši nájmu“, „jistota dvojnásobek nájemného“, „kauce 2 měsíce“,
+    „bez kauce“ (→ 0). Vrací částku v Kč, nebo None když nic nenajde.
+    """
     t = norm(text)
-    for m in DEPOSIT_RE.finditer(t):
-        window = t[m.start(): m.end() + 90]
-        vals = [v for v in amounts_in(window) if 3000 <= v <= 300000]
-        if vals:
-            return vals[0]
-        n = N_RENTS_RE.search(window)
-        if n and rent:
-            k = n.group(1)
-            k = int(k) if k.isdigit() else WORD_NUM.get(k, 1)
-            return k * rent
-    return None
+    if NO_DEPOSIT.search(t):
+        return 0
+    best = None
+    for m in DEPOSIT_KW.finditer(t):
+        # kontext: kousek před klíčovým slovem (např. „dvouměsíční kauce“) + věta za ním
+        before = t[max(0, m.start() - 30): m.start()]
+        after = _segment_after(t, m.end())
+        cands = []  # (pozice, hodnota)
+        for am in AMOUNT_RE.finditer(after):
+            v = to_int(am.group(1))
+            if 3000 <= v <= 300000:
+                cands.append((am.start(), v))
+        if rent:
+            for pat in MULT_PATTERNS:
+                for mm in pat.finditer(after):
+                    k = _mult_value(mm.group(1))
+                    if k and 0.5 <= k <= 4:
+                        cands.append((mm.start(), int(round(k * rent))))
+            om = ONE_RENT.search(after)
+            if om:
+                cands.append((om.start() + 1, rent))
+            # „dvouměsíční kauce“ – násobek těsně před slovem kauce
+            for pat in MULT_PATTERNS:
+                bm = None
+                for bm in pat.finditer(before):
+                    pass
+                if bm and len(before) - bm.end() < 6:
+                    k = _mult_value(bm.group(1))
+                    if k and 0.5 <= k <= 4:
+                        cands.append((-1, int(round(k * rent))))
+        if cands:
+            cands.sort()
+            best = cands[0][1]
+            break
+    return best
