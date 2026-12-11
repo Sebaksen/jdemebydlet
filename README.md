@@ -12,7 +12,8 @@ Scraper běží na GitHub Actions každých 15 min, data jsou v Supabase, dashbo
 | `scraper/bezrealitky.py` | stahování z Bezrealitky (GraphQL API + data stránky) |
 | `scraper/ulovdomov.py` | stahování z UlovDomov (API + data stránky) |
 | `scraper/idnes.py` | stahování z iDNES Reality (HTML) |
-| `scraper/realitymix.py` | stahování z Realitymix, Reality.cz (HTML) |
+| `scraper/realitymix.py` | stahování z Realitymix (HTML) |
+| `scraper/reality.py` | stahování z Reality.cz (HTML, po obvodech Prahy) |
 | `scraper/extract.py` | přesné čtení poplatků, kauce a provize (strukturovaná pole → text po větách) |
 | `tests/test_extract.py` | testy na skutečných textech inzerátů (`python tests/test_extract.py`) |
 | `.github/workflows/scrape.yml` | spouštění každých 15 minut |
@@ -64,7 +65,7 @@ Záložka **Variables** → **New repository variable**:
 3. Prvních pár běhů jen plní databázi (cca 200 nových bytů na běh) a WhatsApp zatím neposílá, jinak by vám přišly stovky zpráv. Jakmile je databáze naplněná, chodí zpráva u každého nového bytu.
 
 ## Portály a duplicity
-Scraper prochází Sreality, Bezrealitky, UlovDomov, iDNES Reality a Realitymix, Reality.cz (Bazoš ne). Stejný byt na víc portálech (stejná dispozice, plocha ±3 m², nájem ±1 500 Kč, do 300 m) se v dashboardu ukáže jako jedna karta s odkazy na všechny portály a na WhatsApp přijde jen jednou.
+Scraper prochází Sreality, Bezrealitky, UlovDomov, iDNES Reality, Realitymix a Reality.cz (Bazoš ne; Ceskereality.cz blokuje roboty). Stejný byt na víc portálech (stejná dispozice, plocha ±3 m², nájem ±1 500 Kč, do 300 m) se v dashboardu ukáže jako jedna karta s odkazy na všechny portály a na WhatsApp přijde jen jednou.
 
 ## Dashboard
 - **📋 Seznam** – karty s velkými tlačítky ✕ (nechci) a ♥ (chci), u každé vidíš i hlas toho druhého
