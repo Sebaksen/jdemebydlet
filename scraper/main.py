@@ -20,7 +20,7 @@ from extract import extract  # noqa: E402
 
 SOURCES = [sreality, bezrealitky, ulovdomov, idnes, realitymix]   # další portály se přidávají sem
 
-PARSER_VERSION = 7   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
+PARSER_VERSION = 8   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
