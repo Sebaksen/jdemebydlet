@@ -39,6 +39,8 @@ Energetická třída E."""], 25000, {}, False,
   dict(fees=None, fees_status="neuvedeno", deposit=None, commission="nejasné")),
  ("cena za služby + energie zvlášť", ["Cena nájmu 23 500 Kč, služby 2 500 Kč, energie (elektřina, plyn) přepis na nájemce."], 23500, {}, False,
   dict(fees=2500, fees_status="částečně")),
+ ("Palackého – poznámka k ceně", ["Poznámka k ceně: + provize 25 000 Kč + vratná kauce 30 000 Kč", "Nabízíme k pronájmu byt o dispozici 2+1 a celkové podlahové ploše 70 m², situovaný ve 3. nadzemním podlaží."], 25000, {"commission": 25000.0}, False,
+  dict(fees=None, fees_status="neuvedeno", deposit=30000, commission="s provizí", commission_amount=25000)),
  ("tis. Kč", ["Kauce 40 tis. Kč, poplatky 4 tis."], 25000, {}, False, dict(deposit=40000, fees=4000)),
 ]
 
