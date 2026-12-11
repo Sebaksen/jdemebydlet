@@ -34,7 +34,7 @@ query AdvertList($locale: Locale!, $offerType: [OfferType], $estateType: [Estate
   listAdverts(offerType: $offerType, estateType: $estateType, disposition: $disposition, regionOsmIds: $regionOsmIds,
     limit: $limit, offset: $offset, order: $order, priceTo: $priceTo, surfaceFrom: $surfaceFrom,
     roommate: $roommate, includeImports: $includeImports) {
-    list { id uri disposition address(locale: $locale) surface price charges currency gps { lat lng } }
+    list { id uri disposition address(locale: $locale) surface price charges currency roommate gps { lat lng } }
     totalCount
   }
 }
@@ -91,6 +91,8 @@ def fetch_list(max_rent: int, min_area: int = 0):
                 if min_area and row.get("surface") and row["surface"] < min_area:
                     continue
                 if "praha" not in (row.get("address") or "").lower():
+                    continue
+                if row.get("roommate"):   # spolubydlení nechceme
                     continue
                 found[sid] = row
             offset += len(rows)

@@ -163,9 +163,22 @@ def message_for(l):
             f"{icon}\n{link}")
 
 
+ROOMMATE_RE = re.compile(r"spolubydl|podnaj\w* pokoj|pronaj\w* pokoj|pokoj v bytě|pokoj v byte|\broommate|coliving|co-living", re.I)
+
+
+def is_roommate(l, detail):
+    """Spolubydlení / pronájem jednoho pokoje – nechceme."""
+    if isinstance(detail, dict) and (detail.get("roommate") is True or detail.get("offerType") == "coliving"):
+        return True
+    return bool(ROOMMATE_RE.search(l.get("title") or "")) or bool(ROOMMATE_RE.search((l.get("description") or "")[:200]))
+
+
 def build_listing(src, sid, basic, detail):
     l = src.parse_listing(sid, basic, detail)
     if l.get("area_m2") and l["area_m2"] < MIN_AREA:
+        return None
+    if is_roommate(l, detail):
+        print(f"  - {sid} přeskočeno: spolubydlení / pokoj")
         return None
     l.pop("_fee_text", None)
     l.pop("_commission_raw", None)
