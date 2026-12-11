@@ -147,6 +147,8 @@ def send_whatsapp(text):
 
 def message_for(l):
     icon = {"bez": "🟢 bez provize", "s provizí": "🔴 s provizí", "nejasné": "🟡 provize nejasná"}[l["commission"]]
+    if l["commission"] == "s provizí" and l.get("commission_amount"):
+        icon = f"🔴 provize {fmt(l['commission_amount'])} Kč"
     fees = {
         "znamé": f"+ {fmt(l['fees'])} poplatky",
         "částečně": f"+ {fmt(l['fees'])} poplatky (+ něco dle spotřeby)",
