@@ -114,10 +114,40 @@
   .seg{display:flex;background:#f0ebe2;border-radius:12px;padding:3px;gap:2px;overflow-x:auto}
   .seg button{flex:1;border:0;background:transparent;border-radius:9px;padding:7px 6px;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;color:#4a4f4c}
   .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
-  .votes{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  .vote{border:1px solid var(--line);background:#fff;border-radius:12px;padding:6px 14px;font-size:17px;cursor:pointer;transition:all .15s}
-  .vote.on.up{background:var(--green-soft);border-color:var(--green)}
-  .vote.on.down{background:var(--red-soft);border-color:var(--red)}
+  /* velká tlačítka jako Tinder */
+  .votes{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 4px}
+  .vote{width:62px;height:62px;border-radius:50%;border:2px solid var(--line);background:#fff;font-size:28px;cursor:pointer;
+        display:grid;place-items:center;box-shadow:0 4px 14px rgba(30,42,36,.12);transition:transform .12s,background .15s,border-color .15s;flex:none}
+  .vote:active{transform:scale(.9)}
+  .vote.down{color:var(--red)} .vote.up{color:#e0465e}
+  .vote.down.on{background:var(--red);border-color:var(--red);color:#fff}
+  .vote.up.on{background:#e0465e;border-color:#e0465e;color:#fff}
+  .partner{text-align:center;font-size:13px;color:var(--mute);line-height:1.3}
+  .partner b{display:block;font-size:20px}
+  .viewsw{display:flex;background:#e9e2d6;border-radius:999px;padding:3px}
+  .viewsw button{border:0;background:transparent;border-radius:999px;padding:7px 12px;font-weight:500;font-size:14px;cursor:pointer;white-space:nowrap}
+  .viewsw button.on{background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  /* swipe režim */
+  #swipe{display:none;max-width:440px;margin:0 auto}
+  .deck{position:relative;height:min(64vh,560px);touch-action:pan-y}
+  .sw{position:absolute;inset:0;border-radius:24px;overflow:hidden;background:#ddd;box-shadow:0 10px 30px rgba(30,42,36,.2);user-select:none;-webkit-user-select:none;touch-action:none}
+  .sw.back{transform:scale(.95) translateY(12px);filter:brightness(.92)}
+  .sw img{width:100%;height:100%;object-fit:cover;pointer-events:none}
+  .sw .bars{position:absolute;top:8px;left:10px;right:10px;display:flex;gap:4px}
+  .sw .bars i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.45)}
+  .sw .bars i.on{background:#fff}
+  .sw .info{position:absolute;left:0;right:0;bottom:0;padding:70px 18px 18px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.78))}
+  .sw .info .p{font-family:Fraunces,Georgia,serif;font-size:30px;font-weight:700;line-height:1}
+  .sw .info .t{font-size:17px;font-weight:600;margin-top:6px}
+  .sw .info .s{font-size:13px;opacity:.9;margin-top:4px}
+  .sw .info .tags{margin-top:8px}
+  .sw .stamp{position:absolute;top:34px;padding:6px 14px;border:4px solid;border-radius:12px;font-weight:800;font-size:30px;letter-spacing:2px;opacity:0;transform:rotate(-14deg)}
+  .sw .stamp.yes{left:22px;color:#3ccf72;border-color:#3ccf72}
+  .sw .stamp.no{right:22px;color:#ff5a5a;border-color:#ff5a5a;transform:rotate(14deg)}
+  .swbtns{display:flex;justify-content:center;align-items:center;gap:22px;margin:18px 0 8px}
+  .swbtns .vote{width:70px;height:70px;font-size:32px}
+  .swbtns .small{width:50px;height:50px;font-size:20px}
+  .swhint{text-align:center;color:var(--mute);font-size:13px}
   textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;resize:vertical;background:#fff;font-size:14px}
   textarea:focus,select:focus{outline:2px solid var(--acc-soft);border-color:var(--acc)}
   .other{font-size:13px;background:var(--acc-soft);border-radius:12px;padding:8px 12px}
@@ -171,7 +201,11 @@
   <div class="row">
     <h1 class="brand"><span class="dot"></span><span>jdeme<em>bydlet</em></span> <span class="count" id="count"></span></h1>
     <span class="grow"></span>
-    <button class="btn" id="viewBtn">🗺️ Mapa</button>
+    <div class="viewsw" id="viewsw">
+      <button data-view="list" class="on">📋</button>
+      <button data-view="swipe">🔥 Swipe</button>
+      <button data-view="map">🗺️</button>
+    </div>
     <button class="btn" id="filterBtn">Filtry</button>
   </div>
   <div class="row" style="margin-top:10px">
@@ -228,7 +262,7 @@
       <label class="switch">Jen s balkonem / terasou <input type="checkbox" id="fBalcony"></label>
       <label class="switch">Jen vybavené <input type="checkbox" id="fFurn"></label>
       <label class="switch">I s neuvedenými poplatky <input type="checkbox" id="fUnknown" checked></label>
-      <label class="switch">Ukázat skryté a „ne“ <input type="checkbox" id="fHidden"></label>
+      <input type="checkbox" id="fHidden" hidden checked>
       <label class="switch">I zmizelé inzeráty <input type="checkbox" id="fGone"></label>
     </div>
     <div class="fbar">
@@ -240,6 +274,16 @@
 </header>
 <main class="wrap">
   <div id="map"></div>
+  <div id="swipe">
+    <div class="deck" id="deck"></div>
+    <div class="swbtns">
+      <button class="vote down" id="swNo" title="Nechci">✕</button>
+      <button class="vote small" id="swUndo" title="Vrátit">↺</button>
+      <button class="vote small" id="swOpen" title="Detail">ℹ︎</button>
+      <button class="vote up" id="swYes" title="Chci">♥</button>
+    </div>
+    <div class="swhint" id="swHint">Švihni doprava = chci, doleva = nechci. Ťuknutím na fotku listuješ.</div>
+  </div>
   <div id="list"></div>
 </main>
 </div>
@@ -333,7 +377,7 @@ function updateSliders(){
 $("#resetF").onclick = () => {
   localStorage.removeItem("jdb-filters");
   document.querySelectorAll("input[name=comm], input[name=disp], input[name=src]").forEach(i => i.checked = true);
-  $("#fBalcony").checked = $("#fFurn").checked = $("#fHidden").checked = $("#fGone").checked = false;
+  $("#fBalcony").checked = $("#fFurn").checked = $("#fGone").checked = false;
   $("#fUnknown").checked = true;
   $("#maxTotal").value = MAX_TOTAL; $("#minArea").value = MIN_AREA;
   updateSliders(); render();
@@ -342,7 +386,7 @@ $("#resetF").onclick = () => {
 // ---------- záložky podle hlasů ----------
 const votesOf = l => Object.values(reactions[l.id] || {}).map(r => r.vote).filter(v => v === 1 || v === -1);
 const TABS = {
-  all: l => true,
+  all: l => reactions[l.id]?.[me]?.vote !== -1,   // moje 👎 už nepřekážejí
   pick: l => { const v = votesOf(l); return v.includes(1) && !v.includes(-1); },          // aspoň jeden 👍, nikdo 👎
   both: l => Object.keys(NAMES).every(em => reactions[l.id]?.[em]?.vote === 1),          // oba 👍
   unrated: l => ![1, -1].includes(reactions[l.id]?.[me]?.vote),
@@ -366,7 +410,18 @@ function filtered(){
     disp: (a,b)=> (a.disposition||"").localeCompare(b.disposition||"") || a.total-b.total,
     ppm: (a,b)=> ppm(a)-ppm(b)
   };
-  const base = listings.filter(l =>
+  const base = filteredBase();
+  // záložky podle hlasů
+  const counts = {}; Object.keys(TABS).forEach(t => counts[t] = base.filter(TABS[t]).length);
+  document.querySelectorAll("#tabs button").forEach(b => {
+    b.classList.toggle("on", b.dataset.tab === tab);
+    b.querySelector("i").textContent = counts[b.dataset.tab];
+  });
+  return base.filter(TABS[tab]).sort(sorters[f.sort]);
+}
+function filteredBase(){
+  const f = getFilters();
+  return listings.filter(l =>
     f.comm.includes(l.commission) &&
     ([l.source, ...(dupsOf[l.id]||[]).map(d=>d.source)].some(s => f.src.includes(s))) &&
     f.disp.includes(l.disposition) &&
@@ -378,13 +433,6 @@ function filtered(){
     (f.hidden || !["ne","skrýt"].includes(l.status)) &&
     (f.gone || l.active)
   );
-  // záložky podle hlasů
-  const counts = {}; Object.keys(TABS).forEach(t => counts[t] = base.filter(TABS[t]).length);
-  document.querySelectorAll("#tabs button").forEach(b => {
-    b.classList.toggle("on", b.dataset.tab === tab);
-    b.querySelector("i").textContent = counts[b.dataset.tab];
-  });
-  return base.filter(TABS[tab]).sort(sorters[f.sort]);
 }
 
 // ---------- vykreslení ----------
@@ -431,11 +479,10 @@ function card(l){
         <span class="tag">${l.seller_type==="RK"?"🏢 RK":"👤 soukromník"}${l.seller_name?": "+esc(l.seller_name):""}</span>
         ${!l.active?`<span class="tag r">zmizelo</span>`:""}
       </div>
-      <div class="seg">${STATUSES.map(([v,t])=>`<button class="${l.status===v?"on":""}" data-st="${v}" data-id="${esc(l.id)}">${t}</button>`).join("")}</div>
       <div class="votes">
-        <button class="vote up ${mine.vote===1?"on":""}" data-vote="1" data-id="${esc(l.id)}">👍</button>
-        <button class="vote down ${mine.vote===-1?"on":""}" data-vote="-1" data-id="${esc(l.id)}">👎</button>
-        <span class="sub">${votesOthers}</span>
+        <button class="vote down ${mine.vote===-1?"on":""}" data-vote="-1" data-id="${esc(l.id)}" title="Nechci">✕</button>
+        <div class="partner">${others.length ? others.map(o => `<b>${o.vote===1?"❤️":o.vote===-1?"✖️":"…"}</b>${esc(nameOf(o.user_email))}`).join("") : `<b>…</b>${esc(Object.values(NAMES).find(n => n !== nameOf(me)) || "")}`}</div>
+        <button class="vote up ${mine.vote===1?"on":""}" data-vote="1" data-id="${esc(l.id)}" title="Chci">♥</button>
       </div>
       ${notesOthers}
       <textarea placeholder="Tvoje poznámka…" data-note="${esc(l.id)}">${esc(mine.note||"")}</textarea>
@@ -463,6 +510,7 @@ function render(){
     : `<div class="empty"><b>Zatím nic</b>${listings.length ? "Žádný byt neodpovídá filtrům." : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
   more();
   if (view === "map") drawMap(items);
+  if (view === "swipe") drawDeck();
 }
 
 function more(){
@@ -501,13 +549,87 @@ function drawMap(items){
   });
   setTimeout(()=>map.invalidateSize(),50);
 }
-$("#viewBtn").onclick = () => {
-  view = view === "list" ? "map" : "list";
-  $("#map").style.display = view==="map" ? "block" : "none";
-  $("#list").style.display = view==="map" ? "none" : "grid";
-  $("#viewBtn").textContent = view==="map" ? "📋 Seznam" : "🗺️ Mapa";
+function setView(v){
+  view = v;
+  $("#map").style.display = v==="map" ? "block" : "none";
+  $("#list").style.display = v==="list" ? "grid" : "none";
+  $("#swipe").style.display = v==="swipe" ? "block" : "none";
+  $("#tabs").style.display = v==="swipe" ? "none" : "flex";
+  document.querySelectorAll("#viewsw button").forEach(b => b.classList.toggle("on", b.dataset.view === v));
   render();
-};
+}
+document.querySelectorAll("#viewsw button").forEach(b => b.onclick = () => setView(b.dataset.view));
+
+// ---------- swipe (jako Tinder) ----------
+let deck = [], photo = 0, swHistory = [];
+function swipeItems(){
+  // byty podle filtrů, které jsem ještě nehodnotil
+  return filteredBase().filter(l => ![1, -1].includes(reactions[l.id]?.[me]?.vote));
+}
+function swCard(l, back){
+  const imgs = l.images || [];
+  const src = imgs.length ? imgUrl(imgs[back ? 0 : Math.min(photo, imgs.length-1)]).replace("res,400,300","res,749,562").replace("webp,60","jpg,90") : "";
+  return `<div class="sw ${back?"back":""}" data-id="${esc(l.id)}">
+    ${src ? `<img referrerpolicy="no-referrer" src="${esc(src)}" alt="">` : ""}
+    ${!back && imgs.length>1 ? `<div class="bars">${imgs.slice(0,10).map((_,i)=>`<i class="${i===photo?"on":""}"></i>`).join("")}</div>` : ""}
+    <div class="stamp yes">CHCI</div><div class="stamp no">NECHCI</div>
+    <div class="info">
+      <div class="p">${fmt(l.total)} Kč${l.fees_status==="neuvedeno"?" <small style='font-size:14px'>+ ?</small>":""}</div>
+      <div class="t">${esc(l.disposition)} · ${l.area_m2||"?"} m² · ${esc(l.locality)}</div>
+      <div class="s">${feesLine(l)} · kauce ${l.deposit ? fmt(l.deposit)+" Kč" : "neuvedena"}</div>
+      <div class="tags">${commTag(l)}</div>
+    </div>
+  </div>`;
+}
+function drawDeck(){
+  deck = swipeItems();
+  const el = $("#deck");
+  if (!deck.length){
+    el.innerHTML = `<div class="empty"><b>Všechno ohodnoceno 🎉</b>Nové byty se objeví, jakmile je scraper najde.</div>`;
+    $("#swHint").textContent = ""; return;
+  }
+  $("#swHint").textContent = `Zbývá ohodnotit ${deck.length} · doprava = chci, doleva = nechci, ťuknutím listuješ fotky`;
+  el.innerHTML = (deck[1] ? swCard(deck[1], true) : "") + swCard(deck[0], false);
+  bindDrag(el.querySelector(".sw:not(.back)"));
+}
+function bindDrag(card){
+  let x0 = null, y0 = 0, dx = 0, moved = false;
+  const yes = card.querySelector(".stamp.yes"), no = card.querySelector(".stamp.no");
+  card.addEventListener("pointerdown", e => { x0 = e.clientX; y0 = e.clientY; dx = 0; moved = false; card.setPointerCapture(e.pointerId); card.style.transition = "none"; });
+  card.addEventListener("pointermove", e => {
+    if (x0 === null) return;
+    dx = e.clientX - x0; if (Math.abs(dx) > 6) moved = true;
+    card.style.transform = `translateX(${dx}px) rotate(${dx/18}deg)`;
+    yes.style.opacity = Math.max(0, Math.min(1, dx/100)); no.style.opacity = Math.max(0, Math.min(1, -dx/100));
+  });
+  const end = e => {
+    if (x0 === null) return;
+    card.style.transition = "transform .25s";
+    if (Math.abs(dx) > 100) swipeVote(dx > 0 ? 1 : -1);
+    else {
+      card.style.transform = ""; yes.style.opacity = no.style.opacity = 0;
+      if (!moved){   // ťuknutí = další/předchozí fotka
+        const r = card.getBoundingClientRect(), n = (deck[0].images||[]).length;
+        if (n > 1){ photo = (photo + (e.clientX - r.left > r.width/2 ? 1 : -1) + n) % Math.min(n,10); drawDeckKeep(); }
+      }
+    }
+    x0 = null;
+  };
+  card.addEventListener("pointerup", end); card.addEventListener("pointercancel", end);
+}
+function drawDeckKeep(){ const el = $("#deck"); el.innerHTML = (deck[1] ? swCard(deck[1], true) : "") + swCard(deck[0], false); bindDrag(el.querySelector(".sw:not(.back)")); }
+async function swipeVote(v){
+  const l = deck[0]; if (!l) return;
+  const card = $("#deck .sw:not(.back)");
+  if (card){ card.style.transition = "transform .3s"; card.style.transform = `translateX(${v*600}px) rotate(${v*25}deg)`; }
+  swHistory.push(l.id); photo = 0;
+  await saveReaction(l.id, { vote: v });
+  setTimeout(drawDeck, 220);
+}
+$("#swYes").onclick = () => swipeVote(1);
+$("#swNo").onclick = () => swipeVote(-1);
+$("#swUndo").onclick = async () => { const id = swHistory.pop(); if (!id) return; await saveReaction(id, { vote: null }); photo = 0; drawDeck(); };
+$("#swOpen").onclick = () => { const l = deck[0]; if (!l) return; setView("list"); location.hash = "l=" + encodeURIComponent(l.id); focusFromHash(); };
 
 // ---------- akce ----------
 document.addEventListener("click", async e => {
@@ -547,7 +669,7 @@ $("#refresh").onclick = load;
 function focusFromHash(){
   const m = location.hash.match(/l=([^&]+)/); if (!m) return;
   const id = decodeURIComponent(m[1]);
-  if (view === "map") $("#viewBtn").click();
+  if (view !== "list") setView("list");
   if (!document.getElementById("c-"+id)){
     // byt může být mimo filtry – dočasně ho ukážeme
     const l = listings.find(x=>x.id===id);
