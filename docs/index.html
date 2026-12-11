@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>JDEMEBYDLET.CZ</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+  // ====== NASTAVENÍ – vyplň podle návodu ======
+  const SUPABASE_URL = "https://XXXXXXXX.supabase.co";
+  const SUPABASE_KEY = "VLOZ_SEM_PUBLISHABLE_NEBO_ANON_KLIC";
+  const MAX_TOTAL    = 31000;
+  // e-mail → jméno, které se ukáže u hlasů a poznámek
+  const NAMES = { "sebastian@example.com": "Sebastian", "lucka@example.com": "Lucka" };
+  // ===========================================
+</script>
+<style>
+  :root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1b;--mute:#6b6a66;--line:#e4e2dc;--acc:#1f6f5c;
+        --green:#2e7d32;--red:#c62828;--amber:#b7791f;--r:14px}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{position:sticky;top:0;z-index:1000;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 12px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  h1{font-size:17px;margin:0;letter-spacing:.3px}
+  h1 small{font-weight:400;color:var(--mute)}
+  button,select,input{font:inherit}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;cursor:pointer}
+  .btn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .grow{flex:1}
+  #filters{display:none;margin-top:10px;padding:10px;background:#fff;border:1px solid var(--line);border-radius:var(--r)}
+  #filters.open{display:block}
+  #filters label{display:inline-flex;gap:4px;align-items:center;margin:4px 10px 4px 0}
+  #filters .grp{margin-bottom:8px}
+  #filters .grp b{display:block;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px}
+  input[type=number]{width:90px;padding:5px;border:1px solid var(--line);border-radius:8px}
+  select{padding:6px;border:1px solid var(--line);border-radius:999px;background:#fff}
+  main{padding:12px;max-width:1200px;margin:0 auto}
+  #list{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column;scroll-margin-top:120px}
+  .card.hl{outline:3px solid var(--acc)}
+  .card.dim{opacity:.55}
+  .pics{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;aspect-ratio:4/3;background:#ddd}
+  .pics img{flex:0 0 100%;width:100%;height:100%;object-fit:cover;scroll-snap-align:start}
+  .body{padding:12px;display:flex;flex-direction:column;gap:6px}
+  .price{font-size:22px;font-weight:700}
+  .sub{color:var(--mute);font-size:13px}
+  .tags{display:flex;gap:6px;flex-wrap:wrap}
+  .tag{font-size:12px;padding:2px 8px;border-radius:999px;background:#efeee9}
+  .tag.g{background:#e3f1e4;color:var(--green)} .tag.r{background:#fbe5e5;color:var(--red)} .tag.a{background:#fbf0dc;color:var(--amber)}
+  .status{display:flex;gap:4px;flex-wrap:wrap}
+  .status .btn{padding:4px 10px;font-size:13px}
+  .votes{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit;resize:vertical}
+  .other{font-size:13px;background:#f3f2ee;border-radius:10px;padding:6px 8px}
+  a{color:var(--acc)}
+  details summary{cursor:pointer;color:var(--mute);font-size:13px}
+  details p{white-space:pre-wrap;font-size:13px}
+  #map{height:calc(100vh - 140px);border-radius:var(--r);display:none}
+  #login{max-width:340px;margin:15vh auto;background:#fff;padding:20px;border-radius:var(--r);border:1px solid var(--line);display:none}
+  #login input{width:100%;padding:10px;margin:6px 0;border:1px solid var(--line);border-radius:10px}
+  #login button{width:100%;padding:10px;border:0;border-radius:10px;background:var(--ink);color:#fff}
+  .empty{color:var(--mute);text-align:center;padding:40px}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <h1>JDEMEBYDLET.CZ</h1>
+  <p class="sub">Přihlas se účtem ze Supabase.</p>
+  <input id="em" type="email" placeholder="e-mail" autocomplete="username">
+  <input id="pw" type="password" placeholder="heslo" autocomplete="current-password">
+  <button id="loginBtn">Přihlásit</button>
+  <p id="loginErr" class="sub"></p>
+</div>
+
+<div id="app" style="display:none">
+<header>
+  <div class="row">
+    <h1>JDEMEBYDLET <small id="count"></small></h1>
+    <span class="grow"></span>
+    <button class="btn" id="viewBtn">🗺️ Mapa</button>
+    <button class="btn" id="filterBtn">⚙️ Filtry</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <select id="sort">
+      <option value="new">Nejnovější</option>
+      <option value="total">Cena celkem ↑</option>
+      <option value="rent">Nájem ↑</option>
+      <option value="area">Plocha ↓</option>
+      <option value="disp">Dispozice</option>
+      <option value="ppm">Kč/m² ↑</option>
+    </select>
+    <span class="grow"></span>
+    <button class="btn" id="refresh">↻</button>
+  </div>
+  <div id="filters">
+    <div class="grp"><b>Provize</b>
+      <label><input type="checkbox" name="comm" value="bez" checked> 🟢 bez</label>
+      <label><input type="checkbox" name="comm" value="nejasné" checked> 🟡 nejasné</label>
+      <label><input type="checkbox" name="comm" value="s provizí" checked> 🔴 s provizí</label>
+    </div>
+    <div class="grp"><b>Dispozice</b>
+      <label><input type="checkbox" name="disp" value="2+kk" checked> 2+kk</label>
+      <label><input type="checkbox" name="disp" value="2+1" checked> 2+1</label>
+      <label><input type="checkbox" name="disp" value="3+kk" checked> 3+kk</label>
+    </div>
+    <div class="grp"><b>Cena a plocha</b>
+      <label>max celkem <input type="number" id="maxTotal" step="500"></label>
+      <label>min m² <input type="number" id="minArea" step="5" value=""></label>
+    </div>
+    <div class="grp"><b>Další</b>
+      <label><input type="checkbox" id="fBalcony"> jen s balkonem/terasou</label>
+      <label><input type="checkbox" id="fFurn"> jen vybavené</label>
+      <label><input type="checkbox" id="fUnknown" checked> i s neuvedenými poplatky</label>
+      <label><input type="checkbox" id="fHidden"> ukázat skryté a „ne“</label>
+      <label><input type="checkbox" id="fGone"> i zmizelé inzeráty</label>
+    </div>
+    <button class="btn" id="logout">Odhlásit</button>
+  </div>
+</header>
+<main>
+  <div id="map"></div>
+  <div id="list"></div>
+</main>
+</div>
+
+<script>
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = s => document.querySelector(s);
+const fmt = n => n == null ? "?" : n.toLocaleString("cs-CZ");
+const esc = s => (s ?? "").toString().replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let me = null, listings = [], reactions = {}, map = null, markers = null, view = "list";
+const STATUSES = [["nový","🆕"],["volat","📞 volat"],["prohlídka","👀 prohlídka"],["ne","✖ ne"],["skrýt","🙈 skrýt"]];
+const nameOf = em => NAMES[em] || (em || "").split("@")[0];
+
+// ---------- přihlášení ----------
+async function init(){
+  const { data:{ session } } = await sb.auth.getSession();
+  if (!session){ $("#login").style.display="block"; return; }
+  me = session.user.email;
+  $("#app").style.display="block";
+  try { const s = JSON.parse(localStorage.getItem("jdb-filters")||"{}"); restoreFilters(s);} catch(e){}
+  if (!$("#maxTotal").value) $("#maxTotal").value = MAX_TOTAL;
+  await load();
+}
+$("#loginBtn").onclick = async () => {
+  const { error } = await sb.auth.signInWithPassword({ email:$("#em").value.trim(), password:$("#pw").value });
+  if (error) { $("#loginErr").textContent = "Nepovedlo se: " + error.message; return; }
+  location.reload();
+};
+$("#pw").addEventListener("keydown", e => { if(e.key==="Enter") $("#loginBtn").click(); });
+$("#logout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+// ---------- data ----------
+async function load(){
+  $("#count").textContent = "načítám…";
+  const cols = "id,url,title,disposition,area_m2,rent,fees,fees_status,fees_note,total,commission,commission_amount,commission_note,seller_type,seller_name,locality,lat,lon,balcony,furnished,floor,images,description,first_seen,last_seen,active,status";
+  let all = [], from = 0;
+  while (true){
+    const { data, error } = await sb.from("listings").select(cols).order("first_seen",{ascending:false}).range(from, from+999);
+    if (error){ $("#count").textContent = "chyba: "+error.message; return; }
+    all = all.concat(data); if (data.length < 1000) break; from += 1000;
+  }
+  listings = all;
+  const { data: rs } = await sb.from("reactions").select("*");
+  reactions = {};
+  (rs||[]).forEach(r => { (reactions[r.listing_id] ||= {})[r.user_email] = r; });
+  render();
+  focusFromHash();
+}
+
+function getFilters(){
+  return {
+    comm: [...document.querySelectorAll("input[name=comm]:checked")].map(i=>i.value),
+    disp: [...document.querySelectorAll("input[name=disp]:checked")].map(i=>i.value),
+    maxTotal: +$("#maxTotal").value || 999999, minArea: +$("#minArea").value || 0,
+    balcony: $("#fBalcony").checked, furn: $("#fFurn").checked, unknown: $("#fUnknown").checked,
+    hidden: $("#fHidden").checked, gone: $("#fGone").checked, sort: $("#sort").value
+  };
+}
+function restoreFilters(s){
+  if (s.comm) document.querySelectorAll("input[name=comm]").forEach(i=>i.checked=s.comm.includes(i.value));
+  if (s.disp) document.querySelectorAll("input[name=disp]").forEach(i=>i.checked=s.disp.includes(i.value));
+  if (s.maxTotal && s.maxTotal < 999999) $("#maxTotal").value = s.maxTotal;
+  if (s.minArea) $("#minArea").value = s.minArea;
+  ["balcony:fBalcony","furn:fFurn","unknown:fUnknown","hidden:fHidden","gone:fGone"].forEach(p=>{const[k,id]=p.split(":"); if(k in s) $("#"+id).checked=s[k];});
+  if (s.sort) $("#sort").value = s.sort;
+}
+
+function filtered(){
+  const f = getFilters();
+  localStorage.setItem("jdb-filters", JSON.stringify(f));
+  const ppm = l => l.area_m2 ? l.total/l.area_m2 : 1e9;
+  const sorters = {
+    new: (a,b)=> new Date(b.first_seen)-new Date(a.first_seen),
+    total: (a,b)=> a.total-b.total, rent: (a,b)=> a.rent-b.rent,
+    area: (a,b)=> (b.area_m2||0)-(a.area_m2||0),
+    disp: (a,b)=> (a.disposition||"").localeCompare(b.disposition||"") || a.total-b.total,
+    ppm: (a,b)=> ppm(a)-ppm(b)
+  };
+  return listings.filter(l =>
+    f.comm.includes(l.commission) &&
+    f.disp.includes(l.disposition) &&
+    l.total <= f.maxTotal &&
+    (l.area_m2||0) >= f.minArea &&
+    (!f.balcony || l.balcony) &&
+    (!f.furn || /ano|částeč/i.test(l.furnished||"")) &&
+    (f.unknown || l.fees_status !== "neuvedeno") &&
+    (f.hidden || !["ne","skrýt"].includes(l.status)) &&
+    (f.gone || l.active)
+  ).sort(sorters[f.sort]);
+}
+
+// ---------- vykreslení ----------
+function feesLine(l){
+  switch(l.fees_status){
+    case "znamé": return `${fmt(l.rent)} nájem + ${fmt(l.fees)} poplatky`;
+    case "částečně": return `${fmt(l.rent)} nájem + ${fmt(l.fees)} poplatky + něco dle spotřeby`;
+    case "v ceně": return `${fmt(l.rent)} vč. poplatků`;
+    default: return `${fmt(l.rent)} nájem · poplatky neuvedeny`;
+  }
+}
+function commTag(l){
+  if (l.commission==="bez") return `<span class="tag g">🟢 bez provize</span>`;
+  if (l.commission==="s provizí") return `<span class="tag r">🔴 provize${l.commission_amount?" "+fmt(l.commission_amount)+" Kč":""}</span>`;
+  return `<span class="tag a">🟡 provize nejasná</span>`;
+}
+function card(l){
+  const r = reactions[l.id] || {}, mine = r[me] || {};
+  const others = Object.values(r).filter(x => x.user_email !== me);
+  const imgs = (l.images||[]).slice(0,10).map(src=>`<img loading="lazy" src="${esc(src)}" alt="">`).join("") || `<div class="empty">bez fotek</div>`;
+  const votesOthers = others.map(o => `${esc(nameOf(o.user_email))}: ${o.vote===1?"👍":o.vote===-1?"👎":"–"}`).join(" · ");
+  const notesOthers = others.filter(o=>o.note).map(o=>`<div class="other"><b>${esc(nameOf(o.user_email))}:</b> ${esc(o.note)}</div>`).join("");
+  return `<article class="card ${["ne","skrýt"].includes(l.status)||!l.active?"dim":""}" id="c-${esc(l.id)}">
+    <div class="pics">${imgs}</div>
+    <div class="body">
+      <div class="price">${fmt(l.total)} Kč <span class="sub">${l.fees_status==="neuvedeno"?"+ ?":""}</span></div>
+      <div class="sub" title="${esc(l.fees_note)}">${feesLine(l)}</div>
+      <div><b>${esc(l.disposition)} · ${l.area_m2||"?"} m²</b> · ${esc(l.locality)}</div>
+      <div class="tags">
+        ${commTag(l)}
+        ${l.balcony?`<span class="tag">🌿 balkon/terasa</span>`:""}
+        ${l.furnished?`<span class="tag">🛋️ ${esc(l.furnished)}</span>`:""}
+        ${l.floor?`<span class="tag">🏢 ${esc(l.floor)}</span>`:""}
+        <span class="tag">${esc(l.seller_type)}${l.seller_name?": "+esc(l.seller_name):""}</span>
+        ${!l.active?`<span class="tag r">zmizelo</span>`:""}
+      </div>
+      <div class="status">${STATUSES.map(([v,t])=>`<button class="btn ${l.status===v?"on":""}" data-st="${v}" data-id="${esc(l.id)}">${t}</button>`).join("")}</div>
+      <div class="votes">
+        <button class="btn ${mine.vote===1?"on":""}" data-vote="1" data-id="${esc(l.id)}">👍</button>
+        <button class="btn ${mine.vote===-1?"on":""}" data-vote="-1" data-id="${esc(l.id)}">👎</button>
+        <span class="sub">${votesOthers}</span>
+      </div>
+      ${notesOthers}
+      <textarea placeholder="Tvoje poznámka…" data-note="${esc(l.id)}">${esc(mine.note||"")}</textarea>
+      <details><summary>Popis a provize</summary>
+        <p><b>Provize:</b> ${esc(l.commission_note)}\n<b>Poplatky:</b> ${esc(l.fees_note)||"–"}\n\n${esc(l.description)}</p>
+      </details>
+      <a href="${esc(l.url)}" target="_blank" rel="noopener">Otevřít inzerát ↗</a>
+    </div>
+  </article>`;
+}
+function render(){
+  const items = filtered();
+  $("#count").textContent = `· ${items.length} bytů`;
+  $("#list").innerHTML = items.length ? items.map(card).join("") : `<div class="empty">Nic neodpovídá filtrům.</div>`;
+  if (view === "map") drawMap(items);
+}
+
+// ---------- mapa ----------
+function drawMap(items){
+  if (!map){
+    map = L.map("map").setView([50.08, 14.43], 12);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"}).addTo(map);
+    markers = L.layerGroup().addTo(map);
+  }
+  markers.clearLayers();
+  const col = {"bez":"#2e7d32","s provizí":"#c62828","nejasné":"#b7791f"};
+  items.filter(l=>l.lat&&l.lon).forEach(l=>{
+    L.circleMarker([l.lat,l.lon],{radius:8,color:"#fff",weight:2,fillColor:col[l.commission],fillOpacity:.9})
+      .bindPopup(`<b>${fmt(l.total)} Kč</b><br>${esc(l.disposition)} · ${l.area_m2||"?"} m²<br>${esc(l.locality)}<br><a href="#l=${encodeURIComponent(l.id)}">Zobrazit kartu</a>`)
+      .addTo(markers);
+  });
+  setTimeout(()=>map.invalidateSize(),50);
+}
+$("#viewBtn").onclick = () => {
+  view = view === "list" ? "map" : "list";
+  $("#map").style.display = view==="map" ? "block" : "none";
+  $("#list").style.display = view==="map" ? "none" : "grid";
+  $("#viewBtn").textContent = view==="map" ? "📋 Seznam" : "🗺️ Mapa";
+  render();
+};
+
+// ---------- akce ----------
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const id = b.dataset.id;
+  if (b.dataset.st){
+    const l = listings.find(x=>x.id===id); l.status = b.dataset.st;
+    await sb.from("listings").update({status:l.status}).eq("id",id);
+    render(); highlight(id, false);
+  }
+  if (b.dataset.vote){
+    const v = +b.dataset.vote, cur = reactions[id]?.[me]?.vote;
+    const vote = cur === v ? null : v;
+    await saveReaction(id, { vote });
+    render(); highlight(id, false);
+  }
+});
+document.addEventListener("focusout", async e => {
+  const t = e.target; if (!t.dataset || !t.dataset.note) return;
+  const id = t.dataset.note;
+  if ((reactions[id]?.[me]?.note||"") === t.value) return;
+  await saveReaction(id, { note: t.value });
+});
+async function saveReaction(id, patch){
+  const cur = reactions[id]?.[me] || { listing_id:id, user_email:me, vote:null, note:null };
+  const row = { ...cur, ...patch, listing_id:id, user_email:me, updated_at:new Date().toISOString() };
+  const { error } = await sb.from("reactions").upsert(row);
+  if (error) { alert("Neuložilo se: "+error.message); return; }
+  (reactions[id] ||= {})[me] = row;
+}
+document.querySelectorAll("#filters input, #sort").forEach(i => i.addEventListener("change", render));
+$("#filterBtn").onclick = () => $("#filters").classList.toggle("open");
+$("#refresh").onclick = load;
+
+// odkaz z WhatsAppu: …/#l=sreality:123
+function focusFromHash(){
+  const m = location.hash.match(/l=([^&]+)/); if (!m) return;
+  const id = decodeURIComponent(m[1]);
+  if (view === "map") $("#viewBtn").click();
+  if (!document.getElementById("c-"+id)){
+    // byt může být mimo filtry – dočasně ho ukážeme
+    const l = listings.find(x=>x.id===id);
+    if (l) $("#list").insertAdjacentHTML("afterbegin", card(l));
+  }
+  highlight(id, true);
+}
+function highlight(id, scroll){
+  const el = document.getElementById("c-"+id); if (!el) return;
+  el.classList.add("hl"); if (scroll) el.scrollIntoView({behavior:"smooth"});
+}
+window.addEventListener("hashchange", focusFromHash);
+init();
+</script>
+</body>
+</html>
