@@ -12,9 +12,12 @@ sys.path.insert(0, os.path.dirname(__file__))
 import math  # noqa: E402
 import sreality  # noqa: E402
 import bezrealitky  # noqa: E402
+import ulovdomov  # noqa: E402
+import idnes  # noqa: E402
+import realitymix  # noqa: E402
 from extract import extract  # noqa: E402
 
-SOURCES = [sreality, bezrealitky]   # další portály se přidávají sem
+SOURCES = [sreality, bezrealitky, ulovdomov, idnes, realitymix]   # další portály se přidávají sem
 
 PARSER_VERSION = 5   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
 
@@ -24,7 +27,7 @@ MAX_TOTAL = int(os.environ.get("MAX_TOTAL") or 31000)
 MIN_AREA = int(os.environ.get("MIN_AREA") or 60)   # menší byty vůbec neukládáme
 DASHBOARD_URL = (os.environ.get("DASHBOARD_URL") or "").rstrip("/")
 NOTIFY_UNKNOWN_FEES = (os.environ.get("NOTIFY_UNKNOWN_FEES") or "1") == "1"
-MAX_DETAILS_PER_RUN = 200   # ať první běh netrvá věčnost; zbytek dožene další běh
+MAX_DETAILS_PER_RUN = 120   # ať první běh netrvá věčnost; zbytek dožene další běh
 
 RECIPIENTS = []
 for n in ("1", "2"):
@@ -59,7 +62,7 @@ def active_rows():
     """Aktivní byty všech portálů – pro hledání duplicit."""
     out, offset = [], 0
     while True:
-        rows = sb("GET", "listings?select=id,source,disposition,area_m2,rent,lat,lon,dup_of"
+        rows = sb("GET", "listings?select=id,source,disposition,area_m2,rent,lat,lon,locality,dup_of"
                          f"&active=eq.true&limit=1000&offset={offset}")
         out += rows
         if len(rows) < 1000:
@@ -87,9 +90,23 @@ def find_duplicate(l, pool):
         if not (o.get("rent") and l.get("rent") and abs(o["rent"] - l["rent"]) <= 1500):
             continue
         d = _dist_m(o, l)
-        if d is not None and d <= 300:
+        if d is not None:
+            if d <= 300:
+                return o["id"]
+            continue
+        # bez souřadnic (Realitymix): přísnější shoda – stejná ulice, plocha ±2 m², nájem ±500 Kč
+        if (_street(o) and _street(o) == _street(l) and abs(float(o["area_m2"]) - float(l["area_m2"])) <= 2
+                and abs(o["rent"] - l["rent"]) <= 500):
             return o["id"]
     return None
+
+
+def _street(x):
+    import unicodedata
+    s = (x.get("locality") or "").split(",")[0]
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower().strip()
+    return s if s and not s.startswith("praha") else ""
 
 
 def upsert(rows):
