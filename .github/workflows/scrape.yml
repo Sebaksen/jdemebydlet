@@ -2,7 +2,7 @@ name: Hlídač pronájmů
 
 on:
   schedule:
-    - cron: "*/15 * * * *"   # každých 15 minut (GitHub to občas o pár minut zpozdí)
+    - cron: "5,20,35,50 * * * *"   # každých 15 minut
   workflow_dispatch:          # tlačítko „Run workflow“ pro ruční spuštění
     inputs:
       test_message:
