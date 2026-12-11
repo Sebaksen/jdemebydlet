@@ -120,8 +120,8 @@
         display:grid;place-items:center;box-shadow:0 4px 14px rgba(30,42,36,.12);transition:transform .12s,background .15s,border-color .15s;flex:none}
   .vote:active{transform:scale(.9)}
   .vote.down{color:var(--red)} .vote.up{color:#e0465e}
-  .vote.down.on{background:var(--red);border-color:var(--red);color:#fff}
-  .vote.up.on{background:#e0465e;border-color:#e0465e;color:#fff}
+  .vote.down.on{background:var(--red-soft);border-color:var(--red);border-width:3px}
+  .vote.up.on{background:var(--green-soft);border-color:var(--green);border-width:3px}
   .partner{text-align:center;font-size:13px;color:var(--mute);line-height:1.3}
   .partner b{display:block;font-size:20px}
   .viewsw{display:flex;background:#e9e2d6;border-radius:999px;padding:3px}
@@ -224,7 +224,7 @@
     <button data-tab="all">Všechny<i></i></button>
     <button data-tab="pick">⭐ Náš výběr<i></i></button>
     <button data-tab="both">💚 Líbí se oběma<i></i></button>
-    <button data-tab="mine">♥ Líbí se mně<i></i></button>
+    <button data-tab="mine">👍 Líbí se mně<i></i></button>
     <button data-tab="unrated">🆕 Nehodnocené mnou<i></i></button>
     <button data-tab="rejected">👎 Zamítnuté<i></i></button>
   </div>
@@ -278,10 +278,10 @@
   <div id="swipe">
     <div class="deck" id="deck"></div>
     <div class="swbtns">
-      <button class="vote down" id="swNo" title="Nechci">✕</button>
+      <button class="vote down" id="swNo" title="Nechci">👎</button>
       <button class="vote small" id="swUndo" title="Vrátit">↺</button>
       <button class="vote small" id="swOpen" title="Detail">ℹ︎</button>
-      <button class="vote up" id="swYes" title="Chci">♥</button>
+      <button class="vote up" id="swYes" title="Chci">👍</button>
     </div>
     <div class="swhint" id="swHint">Švihni doprava = chci, doleva = nechci. Ťuknutím na fotku listuješ.</div>
   </div>
@@ -482,9 +482,9 @@ function card(l){
         ${!l.active?`<span class="tag r">zmizelo</span>`:""}
       </div>
       <div class="votes">
-        <button class="vote down ${mine.vote===-1?"on":""}" data-vote="-1" data-id="${esc(l.id)}" title="Nechci">✕</button>
-        <div class="partner">${others.length ? others.map(o => `<b>${o.vote===1?"❤️":o.vote===-1?"✖️":"…"}</b>${esc(nameOf(o.user_email))}`).join("") : `<b>…</b>${esc(Object.values(NAMES).find(n => n !== nameOf(me)) || "")}`}</div>
-        <button class="vote up ${mine.vote===1?"on":""}" data-vote="1" data-id="${esc(l.id)}" title="Chci">♥</button>
+        <button class="vote down ${mine.vote===-1?"on":""}" data-vote="-1" data-id="${esc(l.id)}" title="Nechci">👎</button>
+        <div class="partner">${others.length ? others.map(o => `<b>${o.vote===1?"👍":o.vote===-1?"👎":"…"}</b>${esc(nameOf(o.user_email))}`).join("") : `<b>…</b>${esc(Object.values(NAMES).find(n => n !== nameOf(me)) || "")}`}</div>
+        <button class="vote up ${mine.vote===1?"on":""}" data-vote="1" data-id="${esc(l.id)}" title="Chci">👍</button>
       </div>
       ${notesOthers}
       <textarea placeholder="Tvoje poznámka…" data-note="${esc(l.id)}">${esc(mine.note||"")}</textarea>
