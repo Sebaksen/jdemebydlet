@@ -341,9 +341,16 @@ async function load(){
   dupsOf = {};
   all.forEach(l => { if (l.dup_of && byId[l.dup_of]) (dupsOf[l.dup_of] ||= []).push(l); });
   listings = all.filter(l => !(l.dup_of && byId[l.dup_of]));
-  const { data: rs } = await sb.from("reactions").select("*");
+  // hlasy taky po stránkách – Supabase vrací max. 1000 řádků na dotaz
+  let rs = []; from = 0;
+  while (true){
+    const { data, error } = await sb.from("reactions").select("*")
+      .order("listing_id").order("user_email").range(from, from+999);
+    if (error){ $("#count").textContent = "chyba hlasů: "+error.message; return; }
+    rs = rs.concat(data); if (data.length < 1000) break; from += 1000;
+  }
   reactions = {};
-  (rs||[]).forEach(r => { (reactions[r.listing_id] ||= {})[r.user_email] = r; });
+  rs.forEach(r => { (reactions[r.listing_id] ||= {})[r.user_email] = r; });
   render();
   focusFromHash();
 }
