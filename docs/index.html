@@ -224,9 +224,9 @@
   </div>
   <div class="tabs" id="tabs">
     <button data-tab="all">Všechny<i></i></button>
-    <button data-tab="pick">⭐ Náš výběr<i></i></button>
     <button data-tab="both">💚 Líbí se oběma<i></i></button>
     <button data-tab="mine">👍 Líbí se mně<i></i></button>
+    <button data-tab="partner"><span id="partnerTab">💛 Líbí se druhému</span><i></i></button>
     <button data-tab="unrated">🆕 Nehodnocené mnou<i></i></button>
     <button data-tab="rejected">👎 Zamítnuté<i></i></button>
   </div>
@@ -309,6 +309,10 @@ async function init(){
   const { data:{ session } } = await sb.auth.getSession();
   if (!session){ $("#login").style.display="block"; return; }
   me = session.user.email;
+  // záložka „Líbí se Lucce“ / „Líbí se Sebovi“ podle toho, kdo je přihlášený
+  const DATIVE = { Sebastian: "Sebovi", Lucka: "Lucce" };
+  const other = Object.keys(NAMES).find(em => em !== me);
+  if (other) $("#partnerTab").textContent = `💛 Líbí se ${DATIVE[NAMES[other]] || NAMES[other]}`;
   $("#app").style.display="block";
   $("#maxTotal").value = MAX_TOTAL; $("#minArea").value = MIN_AREA;
   $("#srcChips").innerHTML = Object.entries(SOURCE_LABEL).map(([k,v]) =>
@@ -397,7 +401,7 @@ $("#resetF").onclick = () => {
 const votesOf = l => Object.values(reactions[l.id] || {}).map(r => r.vote).filter(v => v === 1 || v === -1);
 const TABS = {
   all: l => reactions[l.id]?.[me]?.vote !== -1,   // moje 👎 už nepřekážejí
-  pick: l => { const v = votesOf(l); return v.includes(1) && !v.includes(-1); },          // aspoň jeden 👍, nikdo 👎
+  partner: l => Object.keys(NAMES).some(em => em !== me && reactions[l.id]?.[em]?.vote === 1), // 👍 od toho druhého
   both: l => Object.keys(NAMES).every(em => reactions[l.id]?.[em]?.vote === 1),          // oba 👍
   mine: l => reactions[l.id]?.[me]?.vote === 1,                                          // můj ♥
   unrated: l => ![1, -1].includes(reactions[l.id]?.[me]?.vote),
