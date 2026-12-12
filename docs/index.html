@@ -422,13 +422,16 @@ function filtered(){
     ppm: (a,b)=> ppm(a)-ppm(b)
   };
   const base = filteredBase();
-  // záložky podle hlasů
+  updateTabCounts(base);
+  return base.filter(TABS[tab]).sort(sorters[f.sort]);
+}
+// čísla u záložek podle hlasů (volá se i hned po každém 👍/👎)
+function updateTabCounts(base = filteredBase()){
   const counts = {}; Object.keys(TABS).forEach(t => counts[t] = base.filter(TABS[t]).length);
   document.querySelectorAll("#tabs button").forEach(b => {
     b.classList.toggle("on", b.dataset.tab === tab);
     b.querySelector("i").textContent = counts[b.dataset.tab];
   });
-  return base.filter(TABS[tab]).sort(sorters[f.sort]);
 }
 function filteredBase(){
   const f = getFilters();
@@ -680,6 +683,7 @@ async function saveReaction(id, patch){
   const { error } = await sb.from("reactions").upsert(row);
   if (error) { alert("Neuložilo se: "+error.message); return; }
   (reactions[id] ||= {})[me] = row;
+  updateTabCounts();
 }
 document.querySelectorAll("#filters input, #sort").forEach(i => i.addEventListener("change", render));
 document.querySelectorAll("input[type=range]").forEach(i => i.addEventListener("input", updateSliders));
