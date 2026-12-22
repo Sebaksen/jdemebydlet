@@ -22,6 +22,7 @@ HEADERS = {
 }
 MAX_PAGES = 40
 DELAY = 1.2
+PHOTO_REFRESH = 60   # inzerenti tu fotky často nahrávají znovu → odkazy obnovit do hodiny
 _debug = {"detail": False}
 
 session = requests.Session()
@@ -104,8 +105,9 @@ def fetch_list(max_rent: int, min_area: int = 0):
             if loc_el and loc_el.find_next_sibling():
                 loc = loc_el.find_next_sibling().get_text(" ", strip=True)[:120]
             img = c.select_one("img")
+            thumb = (img.get("src") if img else None) or ""
             found[sid] = {"id": sid, "url": href, "title": title, "disposition": disp, "area": area,
-                          "price": price, "locality": loc, "thumb": img.get("src") if img else None}
+                          "price": price, "locality": loc, "thumb": thumb if "placeholder" not in thumb else None}
         if page == 1:
             print(f"Realitymix: {len(cards)} karet na 1. stránce")
         if not cards or new == 0:
@@ -141,11 +143,9 @@ def fetch_detail(sid: str, row: dict):
         j = t.find("\nCena:", i)
         desc = t[i + len("POPIS NEMOVITOSTI"): j if j > 0 else i + 6000]
         desc = re.sub(r"\nvíce$", "", desc.strip())
-    images = []
-    for img in soup.select("img"):
-        u = img.get("src") or img.get("data-src") or ""
-        if re.search(r"st\.realitymix\.cz/i/\d+/" + sid + r"/nab_\d+\.jpg", u) and u not in images:
-            images.append(u)
+    # z celého HTML: přímo jako <img> jsou na stránce jen první tři fotky
+    images = list(dict.fromkeys(
+        re.findall(r"https://st\.realitymix\.cz/i/\d+/" + sid + r"/nab_\d+\.jpg", html)))
     private = "soukrom" in t.lower()[:20000] and "makléř" not in t.lower()
     d = {"params": params, "description": desc, "images": images, "private": private}
     if not _debug["detail"]:
