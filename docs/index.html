@@ -104,6 +104,7 @@
   .badge .price{font-family:Fraunces,Georgia,serif;font-weight:700;font-size:22px;line-height:1.1;letter-spacing:-.3px}
   .badge .price small{font-family:Inter,sans-serif;font-size:12px;font-weight:500;color:var(--mute)}
   .commb{position:absolute;right:12px;top:12px}
+  .goneb{position:absolute;left:12px;top:12px;background:var(--ink);color:#fff;font-weight:600;font-size:13px;padding:6px 12px;border-radius:999px}
   .npics{position:absolute;right:12px;bottom:12px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;padding:3px 8px;border-radius:99px}
   .body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px}
   .title{font-weight:600;font-size:16px}
@@ -272,7 +273,7 @@
       <label class="switch">Jen vybavené <input type="checkbox" id="fFurn"></label>
       <label class="switch">I s neuvedenými poplatky <input type="checkbox" id="fUnknown" checked></label>
       <input type="checkbox" id="fHidden" hidden checked>
-      <label class="switch">I zmizelé inzeráty <input type="checkbox" id="fGone"></label>
+      <label class="switch">I byty, které už nejsou v nabídce <input type="checkbox" id="fGone"></label>
     </div>
     <div class="fbar">
       <button class="btn" id="resetF">Výchozí filtry</button>
@@ -293,6 +294,7 @@
     </div>
     <div class="swhint" id="swHint">Švihni doprava = chci, doleva = nechci. Ťuknutím na fotku listuješ.</div>
   </div>
+  <button class="btn" id="goneBtn" hidden style="margin-bottom:12px"></button>
   <div id="list"></div>
 </main>
 </div>
@@ -307,6 +309,19 @@ let dupsOf = {};
 let me = null, listings = [], reactions = {}, map = null, markers = null, view = "list";
 const STATUSES = [["nový","🆕 nový"],["volat","📞 volat"],["prohlídka","👀 prohlídka"],["ne","✖ ne"],["skrýt","🙈 skrýt"]];
 const nameOf = em => NAMES[em] || (em || "").split("@")[0];
+
+// ---------- je byt ještě v nabídce? ----------
+// Scraper stažený inzerát označí sám, ale jen když se výpis portálu načte celý (u Reality.cz málokdy).
+// Proto bereme jako stažený i ten, který portál přes den neukázal, i když jiné byty odtamtud chodí.
+const GONE_AFTER = 24 * 3600e3;
+let newestSeen = {};   // portál → kdy z něj naposledy přišel nějaký byt
+const seenAt = l => new Date(l.last_seen).getTime() || 0;
+const listed = l => l.active && !(newestSeen[l.source] - seenAt(l) > GONE_AFTER);
+const available = l => [l, ...(dupsOf[l.id] || [])].some(listed);   // stačí, že je aspoň na jednom portálu
+function seenText(l){
+  const d = new Date(Math.max(...[l, ...(dupsOf[l.id] || [])].map(seenAt)));
+  return +d ? d.toLocaleString("cs-CZ", { day:"numeric", month:"numeric", hour:"numeric", minute:"2-digit" }) : "?";
+}
 
 // ---------- fotky ----------
 // Když se fotka nenačte, zkusí se znovu. Když ani pak ne, přeskočí se a ukáže se další.
@@ -323,7 +338,8 @@ function absPics(l){
   return picCache.get(l);
 }
 // použitelné fotky bytu; když vlastní nejsou, vezmou se z téhož bytu na jiném portálu
-const picGroups = l => [l, ...(dupsOf[l.id] || [])].map(absPics);
+// (nejdřív portály, kde je byt pořád v nabídce – stažené inzeráty mívají fotky smazané)
+const picGroups = l => { const all = [l, ...(dupsOf[l.id] || [])]; return [...all.filter(listed), ...all.filter(x => !listed(x))].map(absPics); };
 function photosOf(l){
   for (const g of picGroups(l)){ const live = g.filter(u => !deadPics.has(u)); if (live.length) return live; }
   return [];
@@ -367,7 +383,7 @@ function loadPic(img, url, { big = false, onOk, onFail } = {}){
 // galerie na kartě: první fotka se načte, až když je karta blízko, další při posunu (šetří paměť na mobilu)
 function picsHtml(l){
   return photosOf(l).map(u => `<img data-pic="${esc(u)}" alt="">`).join("")
-    || (hasPics(l) ? `<div class="nopic">Fotky se nenačetly<button class="btn" data-retry>Zkusit znovu</button></div>` : `<div class="nopic">bez fotek</div>`);
+    || (hasPics(l) ? `<div class="nopic">Fotky se nenačetly<button class="btn" data-retry>Zkusit znovu</button><a class="open-link" href="${esc(l.url)}" target="_blank" rel="noopener">Podívat se na inzerát ↗</a></div>` : `<div class="nopic">bez fotek</div>`);
 }
 const listingOf = el => { const id = el.closest(".card").id.slice(2); return listings.find(x => x.id === id); };
 function countPics(p){
@@ -387,7 +403,7 @@ function loadNear(p){
       markDead(l, url);
       const live = photosOf(l);
       // zbyly jiné fotky z téhož inzerátu → jen vyndat nefunkční; jinak přestavět celou galerii
-      if (live.length && absPics(l).includes(live[0]) === absPics(l).includes(url)){ img.remove(); countPics(p); loadNear(p); }
+      if (live.length && picGroups(l).find(g => g.includes(url)).includes(live[0])){ img.remove(); countPics(p); loadNear(p); }
       else refillPics(p, l);
     } });
   });
@@ -446,7 +462,8 @@ async function load(){
   }
   // stejný byt z víc portálů → jedna karta s odkazy na všechny
   const byId = Object.fromEntries(all.map(l => [l.id, l]));
-  dupsOf = {};
+  dupsOf = {}; newestSeen = {};
+  all.forEach(l => newestSeen[l.source] = Math.max(newestSeen[l.source] || 0, seenAt(l)));
   all.forEach(l => { if (l.dup_of && byId[l.dup_of]) (dupsOf[l.dup_of] ||= []).push(l); });
   deadPics.clear();   // čerstvá data = všechny fotky dostanou novou šanci
   listings = all.filter(l => !(l.dup_of && byId[l.dup_of]));
@@ -481,7 +498,7 @@ function restoreFilters(s){
   if (s.src) document.querySelectorAll("input[name=src]").forEach(i=>i.checked=s.src.includes(i.value) || !(s.knownSrc||[]).includes(i.value));
   if (s.maxTotal) $("#maxTotal").value = Math.min(s.maxTotal, MAX_TOTAL);
   if (s.minArea) $("#minArea").value = Math.max(s.minArea, MIN_AREA);
-  ["balcony:fBalcony","furn:fFurn","unknown:fUnknown","hidden:fHidden","gone:fGone"].forEach(p=>{const[k,id]=p.split(":"); if(k in s) $("#"+id).checked=s[k];});
+  ["balcony:fBalcony","furn:fFurn","unknown:fUnknown","hidden:fHidden"].forEach(p=>{const[k,id]=p.split(":"); if(k in s) $("#"+id).checked=s[k];});
   if (s.sort) $("#sort").value = s.sort;
 }
 
@@ -542,8 +559,7 @@ function updateTabCounts(base = filteredBase()){
     b.querySelector("i").textContent = counts[b.dataset.tab];
   });
 }
-function filteredBase(){
-  const f = getFilters();
+function filteredBase(f = getFilters()){
   return listings.filter(l =>
     f.comm.includes(l.commission) &&
     ([l.source, ...(dupsOf[l.id]||[]).map(d=>d.source)].some(s => f.src.includes(s))) &&
@@ -554,7 +570,7 @@ function filteredBase(){
     (!f.furn || /ano|částeč/i.test(l.furnished||"")) &&
     (f.unknown || l.fees_status !== "neuvedeno") &&
     (f.hidden || !["ne","skrýt"].includes(l.status)) &&
-    (f.gone || l.active)
+    (f.gone || available(l))
   );
 }
 
@@ -588,11 +604,12 @@ function card(l){
   const n = photosOf(l).length;
   const votesOthers = others.map(o => `${esc(nameOf(o.user_email))}: ${o.vote===1?"👍":o.vote===-1?"👎":"–"}`).join(" · ");
   const notesOthers = others.filter(o=>o.note).map(o=>`<div class="other"><b>${esc(nameOf(o.user_email))}:</b> ${esc(o.note)}</div>`).join("");
-  return `<article class="card ${["ne","skrýt"].includes(l.status)||!l.active?"dim":""}" id="c-${esc(l.id)}">
+  return `<article class="card ${["ne","skrýt"].includes(l.status)||!available(l)?"dim":""}" id="c-${esc(l.id)}">
     <div class="media">
       <div class="pics">${picsHtml(l)}</div>
       <div class="badge"><div class="price">${fmt(l.total)} Kč${l.fees_status==="neuvedeno"?" <small>+ ?</small>":""}</div></div>
       <div class="commb">${commTag(l)}</div>
+      ${available(l)?"":`<div class="goneb">Už není v nabídce</div>`}
       <div class="npics" ${n>1?"":"hidden"}>📷 ${n}</div>
     </div>
     <div class="body">
@@ -601,12 +618,12 @@ function card(l){
         <div class="sub" title="${esc(l.fees_note)}">${feesLine(l)}</div>
         <div class="sub">🔐 Kauce: <b style="color:var(--ink)">${l.deposit ? fmt(l.deposit)+" Kč" : "neuvedena"}</b>${l.deposit && l.rent ? ` <span>(${(l.deposit/l.rent).toFixed(1).replace(".0","").replace(".",",")}× nájem)</span>` : ""}</div>
       </div>
+      <div class="sub">${available(l) ? "🟢 V nabídce" : "Už není v nabídce"} · naposledy viděno ${seenText(l)}</div>
       <div class="tags">
         ${l.balcony?`<span class="tag">🌿 balkon/terasa</span>`:""}
         ${l.furnished?`<span class="tag">🛋️ ${esc(l.furnished)}</span>`:""}
         ${l.floor?`<span class="tag">🏢 ${esc(l.floor)}</span>`:""}
         <span class="tag">${l.seller_type==="RK"?"🏢 RK":"👤 soukromník"}${l.seller_name?": "+esc(l.seller_name):""}</span>
-        ${!l.active?`<span class="tag r">zmizelo</span>`:""}
       </div>
       <div class="votes">
         <button class="vote down ${mine.vote===-1?"on":""}" data-vote="-1" data-id="${esc(l.id)}" title="Nechci">👎</button>
@@ -624,7 +641,7 @@ function card(l){
         <p class="desc">${esc(l.description)}</p>
       </details>
       <div class="links">${[l, ...(dupsOf[l.id] || [])].map(x =>
-        `<a class="open-link" href="${esc(x.url)}" target="_blank" rel="noopener">${SOURCE_LABEL[x.source] || x.source} ↗</a>`).join("")}</div>
+        `<a class="open-link" href="${esc(x.url)}" target="_blank" rel="noopener">${SOURCE_LABEL[x.source] || x.source}${listed(x) ? "" : " (staženo)"} ↗</a>`).join("")}</div>
     </div>
   </article>`;
 }
@@ -635,12 +652,21 @@ function render(){
   const items = filtered();
   current = items; shown = 0;
   $("#count").textContent = `${items.length} bytů`;
+  updateGoneBtn();
   $("#list").innerHTML = items.length ? ""
     : `<div class="empty"><b>Zatím nic</b>${listings.length ? "Žádný byt neodpovídá filtrům." : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
   more();
   if (view === "map") drawMap(items);
   if (view === "swipe") drawDeck();
 }
+
+// tlačítko nad seznamem: stažené byty jsou schované, ukážou se jen na přání
+function updateGoneBtn(){
+  const n = filteredBase({ ...getFilters(), gone: true }).filter(l => TABS[tab](l) && !available(l)).length;
+  const b = $("#goneBtn"); b.hidden = view !== "list" || !n;
+  b.textContent = $("#fGone").checked ? "Schovat byty, které už nejsou v nabídce" : `Ukázat i byty, které už nejsou v nabídce (${n})`;
+}
+$("#goneBtn").onclick = () => { $("#fGone").checked = !$("#fGone").checked; render(); };
 
 function more(){
   const next = current.slice(shown, shown + PAGE);

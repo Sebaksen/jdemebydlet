@@ -29,6 +29,7 @@ MAX_TOTAL = int(os.environ.get("MAX_TOTAL") or 31000)
 MIN_AREA = int(os.environ.get("MIN_AREA") or 60)   # menší byty vůbec neukládáme
 DASHBOARD_URL = (os.environ.get("DASHBOARD_URL") or "").rstrip("/")
 NOTIFY_UNKNOWN_FEES = (os.environ.get("NOTIFY_UNKNOWN_FEES") or "1") == "1"
+PHOTO_REFRESH = 15   # u kolika známých inzerátů na portál a běh se znovu načtou odkazy na fotky
 MAX_DETAILS_PER_RUN = 120   # ať první běh netrvá věčnost; zbytek dožene další běh
 
 RECIPIENTS = []
@@ -201,6 +202,33 @@ def build_listing(src, sid, basic, detail):
     return l
 
 
+def refresh_photos(src, basics, known):
+    """Portály odkazy na fotky časem mění → postupně dokola je u známých inzerátů obnovuje."""
+    name = src.NAME
+    if name == "reality":   # Reality.cz už tak odmítá část dotazů (HTTP 429), nepřidávat další
+        return
+    ids = sorted(sid for sid in basics if f"{name}:{sid}" in known)
+    if not ids:
+        return
+    start = int(time.time() // 900) * PHOTO_REFRESH % len(ids)   # každý běh další kousek seznamu
+    batch = (ids + ids)[start:start + min(PHOTO_REFRESH, len(ids))]
+    lids = ",".join(f'"{name}:{sid}"' for sid in batch)
+    old = {r["source_id"]: r.get("images") or []
+           for r in sb("GET", f"listings?select=source_id,images&id=in.({quote(lids)})")}
+    rows = []
+    for sid in batch:
+        detail = src.fetch_detail(sid, basics[sid])
+        if not detail or sid not in old:
+            continue
+        new = src.parse_listing(sid, basics[sid], detail).get("images") or []
+        # jediná fotka bývá jen náhled z výpisu → nepřepisovat jí plnou galerii
+        if new and new != old[sid] and (len(new) > 1 or len(old[sid]) <= 1):
+            rows.append({"id": f"{name}:{sid}", "source": name, "source_id": sid, "images": new})
+    if rows:
+        upsert(rows)
+    print(f"[{name}] fotky: zkontrolováno {len(batch)}, změněno {len(rows)}")
+
+
 def run_source(src, pool, now):
     """Zpracuje jeden portál. Vrací seznam bytů k odeslání na WhatsApp."""
     name = src.NAME
@@ -269,6 +297,12 @@ def run_source(src, pool, now):
         if redo:
             upsert(redo)
             print(f"[{name}] přepočítáno starších záznamů: {len(redo)}")
+
+    # 2c) obnovit odkazy na fotky (chyba tady nesmí zastavit zbytek)
+    try:
+        refresh_photos(src, basics, known)
+    except Exception as e:
+        print(f"  ! [{name}] obnova fotek selhala: {e!r}")
 
     # 3) inzeráty, které z portálu zmizely
     if complete:
