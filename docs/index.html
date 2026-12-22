@@ -99,6 +99,7 @@
   .pics{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;aspect-ratio:4/3;background:#e8e2d6;scrollbar-width:none}
   .pics::-webkit-scrollbar{display:none}
   .pics img{flex:0 0 100%;width:100%;height:100%;object-fit:cover;scroll-snap-align:start}
+  .nopic{flex:0 0 100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--mute);padding:30px;text-align:center}
   .badge{position:absolute;left:12px;bottom:12px;background:rgba(255,253,249,.95);border-radius:12px;padding:6px 11px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
   .badge .price{font-family:Fraunces,Georgia,serif;font-weight:700;font-size:22px;line-height:1.1;letter-spacing:-.3px}
   .badge .price small{font-family:Inter,sans-serif;font-size:12px;font-weight:500;color:var(--mute)}
@@ -135,6 +136,9 @@
   .sw{position:absolute;inset:0;border-radius:24px;overflow:hidden;background:#ddd;box-shadow:0 10px 30px rgba(30,42,36,.2);user-select:none;-webkit-user-select:none;touch-action:none}
   .sw.back{transform:scale(.95) translateY(12px);filter:brightness(.92)}
   .sw img{width:100%;height:100%;object-fit:cover;pointer-events:none}
+  .sw img{transition:opacity .15s}
+  .sw img.wait{opacity:.45}
+  .sw .nopic{position:absolute;inset:0 0 30%;pointer-events:none}
   .sw .bars{position:absolute;top:8px;left:10px;right:10px;display:flex;gap:4px}
   .sw .bars i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.45)}
   .sw .bars i.on{background:#fff}
@@ -297,14 +301,112 @@
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = s => document.querySelector(s);
 const fmt = n => n == null ? "?" : n.toLocaleString("cs-CZ");
-const imgUrl = u => { u = u || ""; if (u.startsWith("//")) u = "https:" + u;
-  return u.includes("sdn.cz") ? u.split("?")[0] + "?fl=res,400,300,3|shr,,20|webp,60" : u; };
 const esc = s => (s ?? "").toString().replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const SOURCE_LABEL = { sreality: "Sreality", bezrealitky: "Bezrealitky", idnes: "iDNES Reality", ulovdomov: "UlovDomov", realitymix: "Realitymix", reality: "Reality.cz" };
 let dupsOf = {};
 let me = null, listings = [], reactions = {}, map = null, markers = null, view = "list";
 const STATUSES = [["nový","🆕 nový"],["volat","📞 volat"],["prohlídka","👀 prohlídka"],["ne","✖ ne"],["skrýt","🙈 skrýt"]];
 const nameOf = em => NAMES[em] || (em || "").split("@")[0];
+
+// ---------- fotky ----------
+// Když se fotka nenačte, zkusí se znovu. Když ani pak ne, přeskočí se a ukáže se další.
+const RETRY_AFTER = [1000, 3500];   // pauzy před 2. a 3. pokusem (ms)
+const STUCK_AFTER = 20000;          // tak dlouho čekáme na server, než to bereme jako chybu
+const deadPics = new Set(), okPics = new Set();
+
+// adresy fotek jednoho inzerátu; „//server/…“ i „/cesta“ se doplní podle adresy inzerátu
+const picCache = new WeakMap();
+function absPics(l){
+  if (!picCache.has(l)) picCache.set(l, [...new Set((l.images || []).map(u => {
+    try { return new URL(u, l.url || location.href).href.replace(/^http:/, "https:"); } catch(e){ return null; }
+  }).filter(Boolean))]);
+  return picCache.get(l);
+}
+// použitelné fotky bytu; když vlastní nejsou, vezmou se z téhož bytu na jiném portálu
+const picGroups = l => [l, ...(dupsOf[l.id] || [])].map(absPics);
+function photosOf(l){
+  for (const g of picGroups(l)){ const live = g.filter(u => !deadPics.has(u)); if (live.length) return live; }
+  return [];
+}
+const hasPics = l => picGroups(l).some(g => g.length);
+function markDead(l, url){
+  deadPics.add(url);
+  // tři nefunkční a žádná dobrá → inzerát má nejspíš zrušené všechny, dál je nezkoušíme
+  const g = picGroups(l).find(g => g.includes(url));
+  if (g && !g.some(u => okPics.has(u)) && g.filter(u => deadPics.has(u)).length >= 3) g.forEach(u => deadPics.add(u));
+}
+const revive = l => picGroups(l).flat().forEach(u => deadPics.delete(u));
+
+// Sreality pouští jen některé rozměry – když jeden selže, zkusí se druhý
+function picVariants(url, big){
+  if (!url.includes("sdn.cz")) return [url, url, url];
+  const base = url.split("?")[0], S = base + "?fl=res,400,300,3|shr,,20|webp,60", B = base + "?fl=res,749,562,3|shr,,20|jpg,90";
+  return big ? [B, S, B] : [S, B, S];
+}
+function loadPic(img, url, { big = false, onOk, onFail } = {}){
+  const variants = picVariants(url, big);
+  let n = 0, timer = null;
+  const stop = () => { clearTimeout(timer); img.onload = img.onerror = null; };
+  const go = () => {
+    img.onload = () => { stop(); okPics.add(url); onOk?.(); };
+    img.onerror = failed;
+    img.src = variants[n];
+    timer = setTimeout(() => { if (!img.naturalWidth) failed(); }, STUCK_AFTER);
+  };
+  const failed = () => {
+    stop();
+    // bez signálu nemá smysl pokusy vyplýtvat – počkáme, až bude
+    if (!navigator.onLine){ window.addEventListener("online", go, { once: true }); return; }
+    if (++n >= variants.length){ onFail?.(); return; }
+    timer = setTimeout(go, RETRY_AFTER[n-1]);
+  };
+  img.referrerPolicy = "no-referrer"; img.decoding = "async"; img.alt = "";
+  go();
+}
+
+// galerie na kartě: první fotka se načte, až když je karta blízko, další při posunu (šetří paměť na mobilu)
+function picsHtml(l){
+  return photosOf(l).map(u => `<img data-pic="${esc(u)}" alt="">`).join("")
+    || (hasPics(l) ? `<div class="nopic">Fotky se nenačetly<button class="btn" data-retry>Zkusit znovu</button></div>` : `<div class="nopic">bez fotek</div>`);
+}
+const listingOf = el => { const id = el.closest(".card").id.slice(2); return listings.find(x => x.id === id); };
+function countPics(p){
+  const n = p.querySelectorAll("img").length, el = p.parentElement.querySelector(".npics");
+  el.textContent = `📷 ${n}`; el.hidden = n < 2;
+}
+function refillPics(p, l){ p.innerHTML = picsHtml(l); p.scrollLeft = 0; countPics(p); loadNear(p); }
+function loadNear(p){
+  const i = p.clientWidth ? Math.round(p.scrollLeft / p.clientWidth) : 0;
+  [i, i + 1].forEach(k => {
+    const img = p.children[k];
+    if (!img?.dataset.pic || (k > 0 && !p.dataset.moved)) return;
+    const url = img.dataset.pic; delete img.dataset.pic;
+    loadPic(img, url, { onFail: () => {
+      if (!p.isConnected || !img.isConnected) return;
+      const l = listingOf(p); if (!l) return;
+      markDead(l, url);
+      const live = photosOf(l);
+      // zbyly jiné fotky z téhož inzerátu → jen vyndat nefunkční; jinak přestavět celou galerii
+      if (live.length && absPics(l).includes(live[0]) === absPics(l).includes(url)){ img.remove(); countPics(p); loadNear(p); }
+      else refillPics(p, l);
+    } });
+  });
+}
+const picsObs = new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting){ picsObs.unobserve(e.target); loadNear(e.target); }
+}), { rootMargin: "600px" });
+const watchPics = () => document.querySelectorAll("#list .pics:not([data-seen])").forEach(p => { p.dataset.seen = 1; picsObs.observe(p); });
+document.addEventListener("click", e => {
+  if (!e.target.closest("[data-retry]")) return;
+  const p = e.target.closest(".pics"), l = listingOf(p); if (!l) return;
+  revive(l); refillPics(p, l);
+});
+// po návratu signálu zkusit znovu, co předtím nešlo
+window.addEventListener("online", () => {
+  deadPics.clear();
+  document.querySelectorAll("#list [data-retry]").forEach(b => { const p = b.closest(".pics"), l = listingOf(p); if (l) refillPics(p, l); });
+  if (view === "swipe" && deck.length && $("#deck .sw:not(.back) .nopic")) drawDeckKeep();
+});
 
 // ---------- přihlášení ----------
 async function init(){
@@ -346,6 +448,7 @@ async function load(){
   const byId = Object.fromEntries(all.map(l => [l.id, l]));
   dupsOf = {};
   all.forEach(l => { if (l.dup_of && byId[l.dup_of]) (dupsOf[l.dup_of] ||= []).push(l); });
+  deadPics.clear();   // čerstvá data = všechny fotky dostanou novou šanci
   listings = all.filter(l => !(l.dup_of && byId[l.dup_of]));
   // hlasy taky po stránkách – Supabase vrací max. 1000 řádků na dotaz
   let rs = []; from = 0;
@@ -482,19 +585,15 @@ function commTag(l){
 function card(l){
   const r = reactions[l.id] || {}, mine = r[me] || {};
   const others = Object.values(r).filter(x => x.user_email !== me);
-  // jen první fotka se načte hned, další až při posunu galerie (šetří paměť na mobilu)
-  const imgs = (l.images||[]).slice(0,10).map((src,i)=> i===0
-      ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(imgUrl(src))}" alt="">`
-      : `<img decoding="async" referrerpolicy="no-referrer" data-src="${esc(imgUrl(src))}" alt="">`).join("") || `<div class="empty" style="padding:30px">bez fotek</div>`;
+  const n = photosOf(l).length;
   const votesOthers = others.map(o => `${esc(nameOf(o.user_email))}: ${o.vote===1?"👍":o.vote===-1?"👎":"–"}`).join(" · ");
   const notesOthers = others.filter(o=>o.note).map(o=>`<div class="other"><b>${esc(nameOf(o.user_email))}:</b> ${esc(o.note)}</div>`).join("");
-  const n = (l.images||[]).length;
   return `<article class="card ${["ne","skrýt"].includes(l.status)||!l.active?"dim":""}" id="c-${esc(l.id)}">
     <div class="media">
-      <div class="pics">${imgs}</div>
+      <div class="pics">${picsHtml(l)}</div>
       <div class="badge"><div class="price">${fmt(l.total)} Kč${l.fees_status==="neuvedeno"?" <small>+ ?</small>":""}</div></div>
       <div class="commb">${commTag(l)}</div>
-      ${n>1?`<div class="npics">📷 ${n}</div>`:""}
+      <div class="npics" ${n>1?"":"hidden"}>📷 ${n}</div>
     </div>
     <div class="body">
       <div>
@@ -549,6 +648,7 @@ function more(){
   $("#more")?.remove();
   $("#list").insertAdjacentHTML("beforeend", next.map(card).join(""));
   shown += next.length;
+  watchPics();
   if (shown < current.length){
     $("#list").insertAdjacentHTML("beforeend", `<button class="btn" id="more" style="grid-column:1/-1;justify-self:center">Načíst další (${current.length - shown})</button>`);
     moreObs.observe($("#more"));
@@ -559,8 +659,7 @@ document.addEventListener("click", e => { if (e.target.id === "more") more(); })
 // další fotky v galerii až při posunu
 document.addEventListener("scroll", e => {
   const p = e.target; if (!p.classList || !p.classList.contains("pics")) return;
-  const i = Math.round(p.scrollLeft / p.clientWidth);
-  [i, i + 1].forEach(k => { const img = p.children[k]; if (img && img.dataset.src){ img.src = img.dataset.src; delete img.dataset.src; } });
+  p.dataset.moved = 1; loadNear(p);
 }, true);
 
 // ---------- mapa ----------
@@ -606,11 +705,10 @@ function swipeItems(){
   return filteredBase().filter(l => ![1, -1].includes(reactions[l.id]?.[me]?.vote));
 }
 function swCard(l, back){
-  const imgs = l.images || [];
-  const src = imgs.length ? imgUrl(imgs[back ? 0 : Math.min(photo, imgs.length-1)]).replace("res,400,300","res,749,562").replace("webp,60","jpg,90") : "";
+  const pics = photosOf(l);
   return `<div class="sw ${back?"back":""}" data-id="${esc(l.id)}">
-    ${src ? `<img referrerpolicy="no-referrer" src="${esc(src)}" alt="">` : ""}
-    ${!back && imgs.length>1 ? `<div class="bars">${imgs.slice(0,10).map((_,i)=>`<i class="${i===photo?"on":""}"></i>`).join("")}</div>` : ""}
+    ${pics.length ? `<img alt="">` : `<div class="nopic">${hasPics(l) ? "Fotky se nenačetly.<br>Ťukni a zkusím to znovu." : "bez fotek"}</div>`}
+    ${!back ? `<div class="bars"></div>` : ""}
     <div class="stamp yes">CHCI</div><div class="stamp no">NECHCI</div>
     <div class="info">
       <div class="p">${fmt(l.total)} Kč${l.fees_status==="neuvedeno"?" <small style='font-size:14px'>+ ?</small>":""}</div>
@@ -628,8 +726,46 @@ function drawDeck(){
     $("#swHint").textContent = ""; return;
   }
   $("#swHint").textContent = `Zbývá ohodnotit ${deck.length} · doprava = chci, doleva = nechci, ťuknutím listuješ fotky`;
+  drawDeckKeep();
+}
+function drawDeckKeep(){
+  const el = $("#deck");
   el.innerHTML = (deck[1] ? swCard(deck[1], true) : "") + swCard(deck[0], false);
   bindDrag(el.querySelector(".sw:not(.back)"));
+  showPhoto(true);
+  if (deck[1]) backPhoto(el.querySelector(".sw.back"), deck[1]);
+}
+// první fotka další karty – ať je po švihnutí hned připravená
+function backPhoto(cardEl, l){
+  const img = cardEl.querySelector("img"), url = photosOf(l)[0]; if (!img) return;
+  if (!url){ img.remove(); return; }
+  loadPic(img, url, { big: true, onFail: () => { markDead(l, url); if (img.isConnected) backPhoto(cardEl, l); } });
+}
+// ukáže fotku č. `photo` na horní kartě a potichu načte sousední
+const preloaded = new Map();
+function showPhoto(first){
+  const l = deck[0], cardEl = $("#deck .sw:not(.back)"), pics = photosOf(l), old = cardEl?.querySelector("img");
+  if (!old) return;
+  if (!pics.length){ drawDeckKeep(); return; }
+  photo = Math.min(photo, pics.length - 1);
+  cardEl.querySelector(".bars").innerHTML = pics.length > 1 ? pics.map((_, i) => `<i class="${i===photo?"on":""}"></i>`).join("") : "";
+  const url = pics[photo], img = first ? old : new Image();
+  cardEl.dataset.pic = url;
+  const current = () => cardEl.isConnected && cardEl.dataset.pic === url;
+  if (!first) old.classList.add("wait");
+  loadPic(img, url, { big: true,
+    onOk: () => {
+      if (!current()) return;
+      if (!first) cardEl.querySelector("img").replaceWith(img);
+      preload(pics[(photo + 1) % pics.length]); preload(pics[(photo - 1 + pics.length) % pics.length]);
+    },
+    onFail: () => { markDead(l, url); if (current()) showPhoto(first); } });
+}
+function preload(url){
+  if (preloaded.has(url)) return;
+  const img = new Image(); img.referrerPolicy = "no-referrer"; img.src = picVariants(url, true)[0];
+  preloaded.set(url, img);
+  if (preloaded.size > 6) preloaded.delete(preloaded.keys().next().value);   // šetří paměť na mobilu
 }
 function bindDrag(card){
   let x0 = null, y0 = 0, dx = 0, moved = false;
@@ -648,15 +784,15 @@ function bindDrag(card){
     else {
       card.style.transform = ""; yes.style.opacity = no.style.opacity = 0;
       if (!moved){   // ťuknutí = další/předchozí fotka
-        const r = card.getBoundingClientRect(), n = (deck[0].images||[]).length;
-        if (n > 1){ photo = (photo + (e.clientX - r.left > r.width/2 ? 1 : -1) + n) % Math.min(n,10); drawDeckKeep(); }
+        const r = card.getBoundingClientRect(), n = photosOf(deck[0]).length;
+        if (!n && hasPics(deck[0])){ revive(deck[0]); photo = 0; drawDeckKeep(); }
+        if (n > 1){ photo = (photo + (e.clientX - r.left > r.width/2 ? 1 : -1) + n) % n; showPhoto(); }
       }
     }
     x0 = null;
   };
   card.addEventListener("pointerup", end); card.addEventListener("pointercancel", end);
 }
-function drawDeckKeep(){ const el = $("#deck"); el.innerHTML = (deck[1] ? swCard(deck[1], true) : "") + swCard(deck[0], false); bindDrag(el.querySelector(".sw:not(.back)")); }
 async function swipeVote(v){
   const l = deck[0]; if (!l) return;
   const card = $("#deck .sw:not(.back)");
@@ -713,13 +849,13 @@ function focusFromHash(){
   if (!document.getElementById("c-"+id)){
     // byt může být mimo filtry – dočasně ho ukážeme
     const l = listings.find(x=>x.id===id);
-    if (l) $("#list").insertAdjacentHTML("afterbegin", card(l));
+    if (l){ $("#list").insertAdjacentHTML("afterbegin", card(l)); watchPics(); }
   }
   highlight(id, true);
 }
 function refreshCard(id){   // překreslí jen jednu kartu, ať se seznam neposkočí nahoru
   const el = document.getElementById("c-"+id), l = listings.find(x => x.id === id);
-  if (el && l) el.outerHTML = card(l);
+  if (el && l){ el.outerHTML = card(l); watchPics(); }
 }
 function highlight(id, scroll){
   const el = document.getElementById("c-"+id); if (!el) return;
