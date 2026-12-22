@@ -210,8 +210,9 @@ def refresh_photos(src, basics, known):
     ids = sorted(sid for sid in basics if f"{name}:{sid}" in known)
     if not ids:
         return
-    start = int(time.time() // 900) * PHOTO_REFRESH % len(ids)   # každý běh další kousek seznamu
-    batch = (ids + ids)[start:start + min(PHOTO_REFRESH, len(ids))]
+    count = min(getattr(src, "PHOTO_REFRESH", PHOTO_REFRESH), len(ids))
+    start = int(time.time() // 900) * count % len(ids)   # každý běh další kousek seznamu
+    batch = (ids + ids)[start:start + count]
     lids = ",".join(f'"{name}:{sid}"' for sid in batch)
     old = {r["source_id"]: r.get("images") or []
            for r in sb("GET", f"listings?select=source_id,images&id=in.({quote(lids)})")}
