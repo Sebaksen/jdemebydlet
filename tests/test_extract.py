@@ -1,7 +1,7 @@
 """Testy čtení poplatků, kauce a provize. Spuštění: python tests/test_extract.py"""
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scraper"))
-from extract import extract
+from extract import extract, read_rent
 
 CASES = [
  # (popis, texty, nájem, strukturovaná pole, soukromník, očekávání)
@@ -77,6 +77,43 @@ Energetická třída E."""], 25000, {}, False,
  ("Reality.cz – 2násobek nájmu s poplatky", ["+ poplatky 700/osobu + el. a plyn dle spotřeby + vratná kauce + odměna RK",
   "Nájemné: 24.900,- Kč / 1 měsíc\nZúčtovatelná záloha na domovní poplatky a služby: 700,- Kč za osobu a měsíc\nElektřina a plyn se přepisuji na nájemce.\nVratná jistota (kauce): 2násobek výše nájmu s poplatky (možno rozložit na dvě splátky).\nOdměna RK: 32.370,- Kč (konečná částka)"],
   24900, {}, False, dict(fees=1400, deposit=52600, commission="s provizí", commission_amount=32370)),
+ # --- skutečné texty z Realitymixu, kde starší pravidla chybovala ---
+ ("číslo domu není poplatek", ["byt o dispozici 3+kk ve 7. patře domu s výtahem, na adrese Pod sychrovem I 1192. Poplatky za služby: 8 000 Kč/měsíc\nElektřina: cca 1 000 Kč/měsíc\nCelkové měsíční náklady: cca 35 500 Kč"], 26500, {}, False,
+  dict(fees=9000)),
+ ("elektřina 220 V není poplatek", ["K dispozici je vodovod a elektřina 220 V. zálohy na služby a poplatky jsou 6 000 Kč měsíčně\nProvize 31.000\nKauce 50.000"], 25000, {}, False,
+  dict(fees=6000, deposit=50000, commission_amount=31000)),
+ ("překlep 3. 337", ["+ poplatky 3. 337 Kč měsíčně / 2 os + elektřina se přepisuje na podnájemce"], 25490, {}, False,
+  dict(fees=3337, fees_status="částečně")),
+ ("rozsah od–do = horní mez", ["+ poplatky 4 000 Kč - 5 000 Kč podle počtu osob a elektřina"], 28500, {}, False, dict(fees=5000)),
+ ("náklady na bydlení nejsou kauce", ["vratná jistota, náklady na bydlení 7.200 Kč, poplatek za podnájem"], 27800, {}, False,
+  dict(fees=7200, deposit=None)),
+ ("částka před náklady na bydlení", ["vratná jistota, 6.400Kč náklady na bydlení, poplatek za podnájem"], 30990, {}, False,
+  dict(fees=6400, deposit=None)),
+ ("nájem + poplatky + kauce + provize, popisek za částkou", ["25.000Kč nájemné + 6.500Kč poplatky+ 50.000Kč vratná kauce + 25.000Kč provize pro RK"], 25000, {}, False,
+  dict(fees=6500, deposit=50000, commission_amount=25000)),
+ ("režie a kauce za sebou", ["Podnájem je 26.000,- režie 2.750,- vratná kauce je 52.000,- odměna RK 31.460,- vč. DPH"], 26000, {}, False,
+  dict(fees=2750, deposit=52000, commission_amount=31460)),
+ ("garáž jen jako možnost", ["+ poplatky 7000 Kč/měsíc s elektřinou, možnost garážového stání 2 000 Kč/měsíc"], 30000, {}, False, dict(fees=7000)),
+ ("sazba na jednu osobu", ["Nájemné 30.000 Kč\nPoplatky na jednu osobu 754 Kč"], 30000, {}, False, dict(fees=1508)),
+ ("celkem pro jednoho není sazba", ["+ poplatky 4.393 Kč měsíčně / 1 os + elektřina a plyn se přepisuje na podnájemníka"], 17990, {}, False, dict(fees=4393)),
+ ("pro jednu / pro dvě osoby", ["Pro jednu osobu: služby přibližně 2 500 Kč + energie 1 200 Kč\nPro dvě osoby: služby přibližně 3 300 Kč + energie 1 800 Kč"], 22000, {}, False, dict(fees=5100)),
+ ("celková částka včetně poplatků", ["Celkové měsíční nájemné: 30 500 Kč včetně poplatků za služby a záloh na energie"], 26000, {}, False, dict(fees=4500)),
+ ("kauce dva nájmy s částkou", ["Vratná kauce ve výši dvou měsíčních nájmů (54.000 Kč)"], 21000, {}, False, dict(deposit=54000)),
+ ("60 000 (kauce 40 000 + provize 20 000)", ["Při podpisu: 60 000 Kč (kauce 40 000 Kč + provize RK 20 000 Kč)"], 25000, {}, False,
+  dict(deposit=40000, commission_amount=20000)),
+]
+
+# (popis, texty, cena na portálu, očekávaný nájem)
+RENTS = [
+ ("Nepelova – portál uvádí 2 817 Kč", ["Cena: 2 817 Kč/měsíc\nVratná kauce: 65 000 Kč\nProvize: 33 800 Kč", "Měsíční nájemné: 33 800 Kč\nZálohy na energie a služby: 5 131 Kč za měsíc"], 2817, 33800),
+ ("nesmyslná cena a v textu nic", ["Krásný byt u parku."], 2500, None),
+ ("cena na vyžádání, nájem v textu", ["Nájemné činí 27.000 Kč + poplatky za služby 5.045 Kč"], None, 27000),
+ ("text uvádí vyšší nájem", ["Měsíční náklady na bydlení:\nNájemné: 28 850 Kč\nVratná kauce: 28 850 Kč"], 28000, 28850),
+ ("portál má nájem už s poplatky", ["Nájem 24 000 Kč + poplatky 4 000 Kč"], 28000, 24000),
+ ("kauce ve výši nájmu není nájem", ["Kauce ve výši 2 nájmů 60 000 Kč, provize 1 nájem 30 000 Kč"], 28000, 28000),
+ ("nájem včetně poplatků", ["Celkové měsíční nájemné: 30 500 Kč včetně poplatků za služby"], 26000, 26000),
+ ("nájem garáže", ["Měsíční nájemné bytu: 27.900,- Kč\nMěsíční nájemné garážové stání: 2.000,- Kč"], 27900, 27900),
+ ("víc nájmů podle délky", ["Nájemné 25 000 Kč při smlouvě na 2 roky, nájemné 27 000 Kč na rok"], 25000, 25000),
 ]
 
 bad = 0
@@ -88,5 +125,13 @@ for name, texts, rent, st, priv, exp in CASES:
         print(f"XX {name}: {errs}\n   {r}")
     else:
         print(f"OK {name}")
-print(f"\n{len(CASES) - bad}/{len(CASES)} v pořádku")
+for name, texts, portal, exp in RENTS:
+    r = read_rent(texts, portal)
+    if r[0] != exp or bool(r[1]) != (portal != exp):
+        bad += 1
+        print(f"XX nájem – {name}: {r}, čekám {exp}")
+    else:
+        print(f"OK nájem – {name}")
+total = len(CASES) + len(RENTS)
+print(f"\n{total - bad}/{total} v pořádku")
 sys.exit(1 if bad else 0)

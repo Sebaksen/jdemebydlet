@@ -149,6 +149,7 @@
   .sw .bars i.on{background:#fff}
   .sw .info{position:absolute;left:0;right:0;bottom:0;padding:70px 18px 18px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.78))}
   .sw .info .p{font-family:Fraunces,Georgia,serif;font-size:30px;font-weight:700;line-height:1}
+  .sw .info .p small{font-size:14px}
   .sw .info .t{font-size:17px;font-weight:600;margin-top:6px}
   .sw .info .s{font-size:13px;opacity:.9;margin-top:4px}
   .sw .info .tags{margin-top:8px}
@@ -526,7 +527,7 @@ $("#logout").onclick = async () => { await sb.auth.signOut(); location.reload();
 // ---------- data ----------
 async function load(){
   $("#count").textContent = "načítám…";
-  const cols = "id,source,dup_of,url,title,disposition,area_m2,rent,fees,fees_status,fees_note,total,deposit,deposit_note,commission,commission_amount,commission_note,seller_type,seller_name,locality,lat,lon,balcony,furnished,floor,images,description,first_seen,last_seen,active,status";
+  const cols = "id,source,dup_of,url,title,disposition,area_m2,rent,fees,fees_status,fees_note,total,deposit,deposit_note,commission,commission_amount,commission_note,seller_type,seller_name,locality,lat,lon,balcony,furnished,floor,images,description,first_seen,last_seen,active,status,rent_note:params->>rent_note,portal_rent:params->>portal_rent";
   let all = [], from = 0;
   while (true){
     const { data, error } = await sb.from("listings").select(cols).order("first_seen",{ascending:false}).range(from, from+999);
@@ -613,12 +614,13 @@ document.addEventListener("click", e => {
 function filtered(){
   const f = getFilters();
   localStorage.setItem("jdb-filters", JSON.stringify({...f, knownSrc: Object.keys(SOURCE_LABEL)}));
-  const ppm = l => l.area_m2 ? l.total/l.area_m2 : 1e9;
+  const ppm = l => l.area_m2 ? cost(l)/l.area_m2 : 1e9;
+  const cost = l => l.rent ? l.total : 1e9;   // byty bez ceny až na konec
   const sorters = {
     new: (a,b)=> addedAt(b)-addedAt(a),
-    total: (a,b)=> a.total-b.total, rent: (a,b)=> a.rent-b.rent,
+    total: (a,b)=> cost(a)-cost(b), rent: (a,b)=> (a.rent||1e9)-(b.rent||1e9),
     area: (a,b)=> (b.area_m2||0)-(a.area_m2||0),
-    disp: (a,b)=> (a.disposition||"").localeCompare(b.disposition||"") || a.total-b.total,
+    disp: (a,b)=> (a.disposition||"").localeCompare(b.disposition||"") || cost(a)-cost(b),
     ppm: (a,b)=> ppm(a)-ppm(b)
   };
   const base = filteredBase();
@@ -657,7 +659,10 @@ function filteredBase(f = getFilters()){
 }
 
 // ---------- vykreslení ----------
+// cena jen tehdy, když známe nájem – samotné poplatky nejsou cena bytu
+const priceHtml = l => l.rent ? `${fmt(l.total)} Kč${l.fees_status==="neuvedeno"?" <small>+ ?</small>":""}` : `<small>cena neuvedena</small>`;
 function feesLine(l){
+  if (!l.rent) return l.fees ? `nájem neuveden · ${fmt(l.fees)} poplatky` : "nájem neuveden";
   switch(l.fees_status){
     case "znamé": return `${fmt(l.rent)} nájem + ${fmt(l.fees)} poplatky`;
     case "částečně": return `${fmt(l.rent)} nájem + ${fmt(l.fees)} poplatky + něco dle spotřeby`;
@@ -689,7 +694,7 @@ function card(l){
   return `<article class="card ${["ne","skrýt"].includes(l.status)||!available(l)?"dim":""}" id="c-${esc(l.id)}">
     <div class="media">
       <div class="pics">${picsHtml(l)}</div>
-      <div class="badge"><div class="price">${fmt(l.total)} Kč${l.fees_status==="neuvedeno"?" <small>+ ?</small>":""}</div></div>
+      <div class="badge"><div class="price">${priceHtml(l)}</div></div>
       <div class="commb">${commTag(l)}</div>
       ${!available(l)?`<div class="goneb">Už není v nabídce</div>`:addedWithin(l,NEW_DAYS)?`<div class="newb">🆕 ${addedText(l)}</div>`:""}
       <div class="npics" ${n>1?"":"hidden"}>📷 ${n}</div>
@@ -716,6 +721,7 @@ function card(l){
       <textarea placeholder="Tvoje poznámka…" data-note="${esc(l.id)}">${esc(mine.note||"")}</textarea>
       <details><summary>Odkud jsou údaje + celý popis</summary>
         <div class="src">
+          <div><b>Nájem</b><span><strong>${l.rent ? fmt(l.rent)+" Kč" : "neuveden"}</strong><em>${!l.rent_note ? "cena uvedená na portálu" : (l.portal_rent ? `portál uvádí ${fmt(+l.portal_rent)} Kč, ${l.rent ? "ale v textu stojí: " : "to je zjevně chyba, "}` : "") + esc(l.rent_note)}</em></span></div>
           <div><b>Poplatky</b><span><strong>${srcFees(l)}</strong>${l.fees_note ? `<em>${esc(l.fees_note)}</em>` : ""}</span></div>
           <div><b>Kauce</b><span><strong>${l.deposit != null ? (l.deposit ? fmt(l.deposit)+" Kč" : "bez kauce") : "neuvedena"}</strong>${l.deposit_note ? `<em>${esc(l.deposit_note)}</em>` : ""}</span></div>
           <div><b>Provize</b><span><strong>${srcComm(l)}</strong>${l.commission_note ? `<em>${esc(l.commission_note)}</em>` : ""}</span></div>
@@ -781,7 +787,7 @@ function drawMap(items){
   const col = {"bez":"#2e7d4f","s provizí":"#b8433a","nejasné":"#a9741b"};
   items.filter(l=>l.lat&&l.lon).forEach(l=>{
     L.circleMarker([l.lat,l.lon],{radius:8,color:"#fff",weight:2,fillColor:col[l.commission],fillOpacity:.9})
-      .bindPopup(`<b>${fmt(l.total)} Kč</b><br>${esc(l.disposition)} · ${l.area_m2||"?"} m²<br>${esc(l.locality)}<br><a href="#l=${encodeURIComponent(l.id)}">Zobrazit kartu</a>`)
+      .bindPopup(`<b>${priceHtml(l)}</b><br>${esc(l.disposition)} · ${l.area_m2||"?"} m²<br>${esc(l.locality)}<br><a href="#l=${encodeURIComponent(l.id)}">Zobrazit kartu</a>`)
       .addTo(markers);
   });
   setTimeout(()=>map.invalidateSize(),50);
@@ -820,7 +826,7 @@ function swCard(l, back){
     ${!back ? `<div class="bars"></div>` : ""}
     <div class="stamp yes">CHCI</div><div class="stamp no">NECHCI</div>
     <div class="info">
-      <div class="p">${fmt(l.total)} Kč${l.fees_status==="neuvedeno"?" <small style='font-size:14px'>+ ?</small>":""}</div>
+      <div class="p">${priceHtml(l)}</div>
       <div class="t">${esc(l.disposition)} · ${l.area_m2||"?"} m² · ${esc(l.locality)}</div>
       <div class="s">${feesLine(l)} · kauce ${l.deposit ? fmt(l.deposit)+" Kč" : "neuvedena"}</div>
       <div class="tags">${addedWithin(l,NEW_DAYS)?`<span class="tag">🆕 přidáno ${addedText(l)}</span>`:""}${commTag(l)}</div>
