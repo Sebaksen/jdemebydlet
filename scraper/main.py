@@ -30,6 +30,7 @@ MIN_AREA = int(os.environ.get("MIN_AREA") or 60)   # menší byty vůbec neuklá
 DASHBOARD_URL = (os.environ.get("DASHBOARD_URL") or "").rstrip("/")
 NOTIFY_UNKNOWN_FEES = (os.environ.get("NOTIFY_UNKNOWN_FEES") or "1") == "1"
 PHOTO_REFRESH = 15   # u kolika známých inzerátů na portál a běh se znovu načtou odkazy na fotky
+MAX_URGENT_PHOTOS = 60   # nejvýš tolik bytů s vyměněnými fotkami najednou
 MAX_DETAILS_PER_RUN = 120   # ať první běh netrvá věčnost; zbytek dožene další běh
 
 RECIPIENTS = []
@@ -202,35 +203,68 @@ def build_listing(src, sid, basic, detail):
     return l
 
 
-def refresh_photos(src, basics, known):
-    """Portály odkazy na fotky časem mění → postupně dokola je u známých inzerátů obnovuje."""
+def liked_ids():
+    """Byty, kterým někdo z nás dal 👍 – u nich na fotkách záleží nejvíc."""
+    return {r["listing_id"] for r in sb("GET", "reactions?select=listing_id&vote=eq.1&limit=1000")}
+
+
+def photo_gone(url):
+    """True, jen když server jasně řekne, že fotka neexistuje (výpadek sítě se nepočítá)."""
+    try:
+        return requests.head("https:" + url if url.startswith("//") else url, timeout=10).status_code in (404, 410)
+    except Exception:
+        return False
+
+
+def refresh_photos(src, basics, known, liked):
+    """Inzerenti fotky nahrávají znovu a staré odkazy přestanou platit → obnovit je.
+
+    Přednost mají byty, kde je výměna vidět už z výpisu, a olajkované s nefunkční fotkou.
+    K tomu každý běh zkontroluje další kousek seznamu, ať se časem dostane na všechny.
+    """
     name = src.NAME
     if name == "reality":   # Reality.cz už tak odmítá část dotazů (HTTP 429), nepřidávat další
         return
     ids = sorted(sid for sid in basics if f"{name}:{sid}" in known)
     if not ids:
         return
-    count = min(getattr(src, "PHOTO_REFRESH", PHOTO_REFRESH), len(ids))
+    old, offset = {}, 0
+    while True:
+        page = sb("GET", f"listings?select=source_id,images,dup_of&source=eq.{name}&active=eq.true"
+                         f"&order=id&limit=1000&offset={offset}")
+        old.update((r["source_id"], r) for r in page)
+        if len(page) < 1000:
+            break
+        offset += 1000
+    images = {sid: old[sid].get("images") or [] for sid in ids if sid in old}
+
+    replaced = getattr(src, "photos_replaced", lambda basic, imgs: False)
+    urgent = [sid for sid in images if replaced(basics[sid], images[sid])]
+    urgent += [sid for sid in images if sid not in urgent and images[sid]
+               and (f"{name}:{sid}" in liked or old[sid].get("dup_of") in liked)
+               and photo_gone(images[sid][0])]
+    count = min(PHOTO_REFRESH, len(ids))
     start = int(time.time() // 900) * count % len(ids)   # každý běh další kousek seznamu
-    batch = (ids + ids)[start:start + count]
-    lids = ",".join(f'"{name}:{sid}"' for sid in batch)
-    old = {r["source_id"]: r.get("images") or []
-           for r in sb("GET", f"listings?select=source_id,images&id=in.({quote(lids)})")}
+    batch = list(dict.fromkeys(urgent[:MAX_URGENT_PHOTOS] + (ids + ids)[start:start + count]))
+
     rows = []
     for sid in batch:
+        if sid not in images:
+            continue
         detail = src.fetch_detail(sid, basics[sid])
-        if not detail or sid not in old:
+        if not detail:
             continue
         new = src.parse_listing(sid, basics[sid], detail).get("images") or []
         # jediná fotka bývá jen náhled z výpisu → nepřepisovat jí plnou galerii
-        if new and new != old[sid] and (len(new) > 1 or len(old[sid]) <= 1):
+        if new and new != images[sid] and (len(new) > 1 or len(images[sid]) <= 1):
             rows.append({"id": f"{name}:{sid}", "source": name, "source_id": sid, "images": new})
     if rows:
         upsert(rows)
-    print(f"[{name}] fotky: zkontrolováno {len(batch)}, změněno {len(rows)}")
+    print(f"[{name}] fotky: vyměněné {len(urgent)}, zkontrolováno {len(batch)}, změněno {len(rows)} "
+          + " ".join(r["source_id"] for r in rows))
 
 
-def run_source(src, pool, now):
+def run_source(src, pool, now, liked=frozenset()):
     """Zpracuje jeden portál. Vrací seznam bytů k odeslání na WhatsApp."""
     name = src.NAME
     basics, complete = src.fetch_list(MAX_TOTAL, MIN_AREA)
@@ -301,7 +335,7 @@ def run_source(src, pool, now):
 
     # 2c) obnovit odkazy na fotky (chyba tady nesmí zastavit zbytek)
     try:
-        refresh_photos(src, basics, known)
+        refresh_photos(src, basics, known, liked)
     except Exception as e:
         print(f"  ! [{name}] obnova fotek selhala: {e!r}")
 
@@ -321,9 +355,14 @@ def main():
     now = datetime.now(timezone.utc).isoformat()
     pool = active_rows()
     to_notify, failures = [], 0
+    try:
+        liked = liked_ids()
+    except Exception as e:
+        print(f"! hlasy se nenačetly: {e!r}")
+        liked = set()
     for src in SOURCES:
         try:
-            to_notify += run_source(src, pool, now)
+            to_notify += run_source(src, pool, now, liked)
         except Exception as e:   # jeden rozbitý portál nesmí shodit ostatní
             failures += 1
             print(f"!! [{src.NAME}] selhal: {e!r}")

@@ -22,7 +22,6 @@ HEADERS = {
 }
 MAX_PAGES = 40
 DELAY = 1.2
-PHOTO_REFRESH = 60   # inzerenti tu fotky často nahrávají znovu → odkazy obnovit do hodiny
 _debug = {"detail": False}
 
 session = requests.Session()
@@ -114,6 +113,12 @@ def fetch_list(max_rent: int, min_area: int = 0):
             break
         time.sleep(DELAY)
     return found, complete
+
+
+def photos_replaced(row, images):
+    """Hlavní fotka ve výpisu není mezi uloženými → inzerent nahrál fotky znovu a staré smazal."""
+    m = re.search(r"/(nab_\d+)_", row.get("thumb") or "")
+    return bool(m) and not any(f"/{m.group(1)}." in u for u in images)
 
 
 def _labels(lines):
