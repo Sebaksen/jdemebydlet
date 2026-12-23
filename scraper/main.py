@@ -4,6 +4,7 @@ import sys
 import time
 import hashlib
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from urllib.parse import quote
 
@@ -311,6 +312,45 @@ def refresh_photos(src, basics, known, liked):
           + " ".join(r["source_id"] for r in rows))
 
 
+def recalc(src, basics, pool, first=(), limit=1000, stale=True):
+    """Znovu načte a přepočítá inzeráty `first` a (když stale) záznamy ze starší verze pravidel."""
+    name = src.NAME
+    old = [] if not stale else sb(
+        "GET", f"listings?select=source_id&source=eq.{name}&active=eq.true"
+               f"&parser_version=lt.{PARSER_VERSION}&order=rent.asc.nullsfirst&limit=1000")
+    todo = [sid for sid in dict.fromkeys([*first, *(r["source_id"] for r in old)]) if sid in basics][:limit]
+    done, redo = 0, []
+    for i, sid in enumerate(todo, 1):
+        detail = src.fetch_detail(sid, basics[sid])
+        l = build_listing(src, sid, basics[sid], detail) if detail else None   # nenačtený detail nesmí smazat, co už víme
+        if l:
+            l["dup_of"] = find_duplicate(l, pool)
+            redo.append(l)
+        if redo and (len(redo) == 25 or i == len(todo)):   # ukládat průběžně
+            upsert(redo)
+            done += len(redo)
+            redo = []
+    if todo:
+        print(f"[{name}] přepočítáno starších záznamů: {done} z {len(todo)}")
+
+
+def recalc_all():
+    """Jednorázový přepočet všeho: portály jedou vedle sebe, každý se svými pauzami mezi požadavky."""
+    pool = active_rows()
+
+    def one(src):
+        try:
+            recalc(src, src.fetch_list(MAX_TOTAL, MIN_AREA)[0], pool)
+        except Exception as e:
+            print(f"!! [{src.NAME}] přepočet selhal: {e!r}")
+            return 1
+        return 0
+
+    with ThreadPoolExecutor(len(SOURCES)) as ex:
+        if sum(ex.map(one, SOURCES)):
+            sys.exit(1)
+
+
 def run_source(src, pool, liked=frozenset(), newest=False):
     """Zpracuje jeden portál. Vrací seznam bytů k odeslání na WhatsApp.
 
@@ -381,22 +421,7 @@ def run_source(src, pool, liked=frozenset(), newest=False):
     #     Rychlá kontrola načte znovu jen ty se změněnou cenou.
     budget = min(RECALC_PER_RUN, MAX_DETAILS_PER_RUN - len(new_ids))
     if budget > 0:
-        old = [] if newest else sb(
-            "GET", f"listings?select=source_id&source=eq.{name}&active=eq.true"
-                   f"&parser_version=lt.{PARSER_VERSION}&order=rent.asc.nullsfirst&limit=1000")
-        todo = [sid for sid in dict.fromkeys(changed + [r["source_id"] for r in old]) if sid in basics][:budget]
-        redo = []
-        for sid in todo:
-            detail = src.fetch_detail(sid, basics[sid])
-            if not detail:   # nenačtený detail nesmí smazat, co už víme
-                continue
-            l = build_listing(src, sid, basics[sid], detail)
-            if l:
-                l["dup_of"] = find_duplicate(l, pool)
-                redo.append(l)
-        if redo:
-            upsert(redo)
-            print(f"[{name}] přepočítáno starších záznamů: {len(redo)}")
+        recalc(src, basics, pool, changed, budget, stale=not newest)
     if newest:
         return to_notify
 
@@ -472,4 +497,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    recalc_all() if os.environ.get("RECALC_ALL") == "true" else main()
