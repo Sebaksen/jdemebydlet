@@ -169,7 +169,7 @@ def fetch_detail(sid: str, row: dict):
             return None
         m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', r.text, re.S)
         if not m:
-            return None
+            return row   # stránka data neobsahuje, ale výpis má popis, poplatky i kauci taky
         nd = json.loads(m.group(1))
         offer = ((nd.get("props") or {}).get("pageProps") or {}).get("offer")
         if isinstance(offer, dict) and isinstance(offer.get("data"), dict):   # {"data": {...}, "success": true}
@@ -177,7 +177,7 @@ def fetch_detail(sid: str, row: dict):
         if offer and not _debug["detail"]:
             print("DEBUG UlovDomov klíče detailu:", ", ".join(sorted(offer.keys()))[:1500])
             _debug["detail"] = True
-        return offer
+        return offer or row
     except Exception as e:
         print(f"  ! UlovDomov detail chyba {e}")
         return None

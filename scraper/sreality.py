@@ -371,6 +371,6 @@ def parse_listing(sid: str, row: dict, detail: dict | None):
             f"Poplatky: {col}" if isinstance(col, str) and col.strip() else None,
             f"Poznámka k ceně: {d.get('price_note')}" if isinstance(d.get("price_note"), str) and d.get("price_note").strip() else None,
             description] if t],
-        "_structured": {"deposit": deposit, "commission": d.get("commission"),
+        "_structured": {"deposit": deposit, "old_rent": _num(d.get("price_summary_old_czk") or d.get("price_summary_old")), "commission": d.get("commission"),
                         "tenant_not_pay_commission": d.get("tenant_not_pay_commission")},
     }
