@@ -353,6 +353,25 @@ function markDead(l, url){
 }
 const revive = l => picGroups(l).flat().forEach(u => deadPics.delete(u));
 
+// Inzerent mohl fotky mezitím nahrát znovu (jiné adresy) → vzít si z databáze čerstvé odkazy.
+// Samo se to zkouší nejvýš jednou za 5 minut na byt, tlačítkem kdykoli. Vrací, jestli se něco změnilo.
+const freshAt = {};
+async function freshPics(l, force){
+  if (!force && Date.now() - (freshAt[l.id] || 0) < 300e3) return false;
+  freshAt[l.id] = Date.now();
+  const group = [l, ...(dupsOf[l.id] || [])];
+  let changed = false;
+  try {
+    const { data } = await sb.from("listings").select("id,images,active,last_seen").in("id", group.map(x => x.id));
+    (data || []).forEach(d => {
+      const x = group.find(x => x.id === d.id);
+      if (!x || JSON.stringify(x.images) === JSON.stringify(d.images)) return;
+      Object.assign(x, d); picCache.delete(x); changed = true;
+    });
+  } catch(e){}
+  return changed;
+}
+
 // Sreality pouští jen některé rozměry – když jeden selže, zkusí se druhý
 function picVariants(url, big){
   if (!url.includes("sdn.cz")) return [url, url, url];
@@ -404,7 +423,10 @@ function loadNear(p){
       const live = photosOf(l);
       // zbyly jiné fotky z téhož inzerátu → jen vyndat nefunkční; jinak přestavět celou galerii
       if (live.length && picGroups(l).find(g => g.includes(url)).includes(live[0])){ img.remove(); countPics(p); loadNear(p); }
-      else refillPics(p, l);
+      else {
+        refillPics(p, l);
+        if (!photosOf(l).length) freshPics(l).then(ch => { if (ch && p.isConnected) refillPics(p, l); });
+      }
     } });
   });
 }
@@ -412,10 +434,12 @@ const picsObs = new IntersectionObserver(es => es.forEach(e => {
   if (e.isIntersecting){ picsObs.unobserve(e.target); loadNear(e.target); }
 }), { rootMargin: "600px" });
 const watchPics = () => document.querySelectorAll("#list .pics:not([data-seen])").forEach(p => { p.dataset.seen = 1; picsObs.observe(p); });
-document.addEventListener("click", e => {
-  if (!e.target.closest("[data-retry]")) return;
-  const p = e.target.closest(".pics"), l = listingOf(p); if (!l) return;
-  revive(l); refillPics(p, l);
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-retry]"); if (!b) return;
+  const p = b.closest(".pics"), l = listingOf(p); if (!l) return;
+  b.disabled = true; b.textContent = "Zkouším…";
+  await freshPics(l, true);
+  revive(l); if (p.isConnected) refillPics(p, l);
 });
 // po návratu signálu zkusit znovu, co předtím nešlo
 window.addEventListener("online", () => {
@@ -772,7 +796,11 @@ const preloaded = new Map();
 function showPhoto(first){
   const l = deck[0], cardEl = $("#deck .sw:not(.back)"), pics = photosOf(l), old = cardEl?.querySelector("img");
   if (!old) return;
-  if (!pics.length){ drawDeckKeep(); return; }
+  if (!pics.length){
+    drawDeckKeep();
+    freshPics(l).then(ch => { if (ch && deck[0] === l && view === "swipe") drawDeckKeep(); });
+    return;
+  }
   photo = Math.min(photo, pics.length - 1);
   cardEl.querySelector(".bars").innerHTML = pics.length > 1 ? pics.map((_, i) => `<i class="${i===photo?"on":""}"></i>`).join("") : "";
   const url = pics[photo], img = first ? old : new Image();
@@ -811,7 +839,10 @@ function bindDrag(card){
       card.style.transform = ""; yes.style.opacity = no.style.opacity = 0;
       if (!moved){   // ťuknutí = další/předchozí fotka
         const r = card.getBoundingClientRect(), n = photosOf(deck[0]).length;
-        if (!n && hasPics(deck[0])){ revive(deck[0]); photo = 0; drawDeckKeep(); }
+        if (!n && hasPics(deck[0])){
+          const l = deck[0]; photo = 0;
+          freshPics(l, true).then(() => { revive(l); if (deck[0] === l) drawDeckKeep(); });
+        }
         if (n > 1){ photo = (photo + (e.clientX - r.left > r.width/2 ? 1 : -1) + n) % n; showPhoto(); }
       }
     }
