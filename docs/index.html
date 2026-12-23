@@ -115,6 +115,8 @@
   .commb{position:absolute;right:12px;top:12px}
   .goneb{position:absolute;left:12px;top:12px;background:var(--ink);color:#fff;font-weight:600;font-size:13px;padding:6px 12px;border-radius:999px}
   .newb{position:absolute;left:12px;top:12px;background:var(--terra);color:#fff;font-weight:600;font-size:13px;padding:6px 12px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
+  .newb.drop{background:var(--green)}
+  .was{color:var(--green);font-weight:600}
   .npics{position:absolute;right:12px;bottom:12px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;padding:3px 8px;border-radius:99px}
   .body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px}
   .title{font-weight:600;font-size:16px}
@@ -275,6 +277,7 @@
     <button data-tab="mine">👍 Líbí se mně<i></i></button>
     <button data-tab="partner"><span id="partnerTab">💛 Líbí se druhému</span><i></i></button>
     <button data-tab="unrated">⏳ Nehodnocené mnou<i></i></button>
+    <button data-tab="cheaper">💸 Zlevněné<i></i></button>
     <button data-tab="rejected">👎 Zamítnuté<i></i></button>
   </div>
   <div id="filters">
@@ -380,6 +383,20 @@ function addedText(l){
   const midnight = d => new Date(d).setHours(0, 0, 0, 0);
   const n = Math.round((midnight(Date.now()) - midnight(t)) / DAY);
   return n <= 0 ? "dnes" : n === 1 ? "včera" : n <= 14 ? `před ${n} dny` : new Date(t).toLocaleDateString("cs-CZ");
+}
+// ---------- zlevněné byty ----------
+// Slevu pozná scraper podle ceny na portálu. Dva týdny je byt mezi zlevněnými a podle data slevy i mezi nejnovějšími.
+const DROP_DAYS = 14;
+const dropAt = l => l.price_drop ? new Date(l.price_drop.at).getTime() || 0 : 0;
+const cheaper = l => Date.now() - dropAt(l) <= DROP_DAYS * DAY;
+const latestAt = l => Math.max(addedAt(l), dropAt(l));
+// moje 👎 z doby před slevou → byt dostane druhou šanci, dokud ho neodmítnu znovu
+const secondChance = l => { const r = reactions[l.id]?.[me]; return r?.vote === -1 && cheaper(l) && new Date(r.updated_at).getTime() < dropAt(l); };
+const dropBadge = l => `💸 Zlevněno o ${fmt(l.price_drop.by)} Kč`;
+function dropLine(l){
+  const d = l.price_drop; if (!d) return "";
+  const was = d.from - d.by === l.rent ? ` · nájem byl ${fmt(d.from)} Kč` : "";
+  return `<div class="sub"><span class="was">${dropBadge(l)}</span>${was} · ${new Date(d.at).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" }).replace(" ", "\u00a0")}${secondChance(l) ? "<br>Dal/a jsi mu 👎 ještě za starou cenu. Pořád ne?" : ""}</div>`;
 }
 // „Nové“: byty přidané za posledních `age` dní, které jsem ještě nehodnotil. 0 = vypnuto, platí záložky.
 let age = 0;
@@ -645,7 +662,7 @@ $("#logout").onclick = async () => { await sb.auth.signOut(); location.reload();
 // ---------- data ----------
 async function load(){
   $("#count").textContent = "načítám…";
-  const cols = "id,source,dup_of,url,title,disposition,area_m2,rent,fees,fees_status,fees_note,total,deposit,deposit_note,commission,commission_amount,commission_note,seller_type,seller_name,locality,lat,lon,balcony,furnished,floor,images,description,first_seen,last_seen,active,status,rent_note:params->>rent_note,portal_rent:params->>portal_rent";
+  const cols = "id,source,dup_of,url,title,disposition,area_m2,rent,fees,fees_status,fees_note,total,deposit,deposit_note,commission,commission_amount,commission_note,seller_type,seller_name,locality,lat,lon,balcony,furnished,floor,images,description,first_seen,last_seen,active,status,rent_note:params->>rent_note,portal_rent:params->>portal_rent,price_drop:params->drop";
   let all = [], from = 0;
   while (true){
     const { data, error } = await sb.from("listings").select(cols).order("first_seen",{ascending:false}).range(from, from+999);
@@ -718,7 +735,8 @@ $("#resetF").onclick = () => {
 // ---------- záložky podle hlasů ----------
 const votesOf = l => Object.values(reactions[l.id] || {}).map(r => r.vote).filter(v => v === 1 || v === -1);
 const TABS = {
-  all: l => reactions[l.id]?.[me]?.vote !== -1,   // moje 👎 už nepřekážejí
+  all: l => reactions[l.id]?.[me]?.vote !== -1 || secondChance(l),   // moje 👎 už nepřekážejí
+  cheaper: l => cheaper(l) && (reactions[l.id]?.[me]?.vote !== -1 || secondChance(l)),
   partner: l => Object.keys(NAMES).some(em => em !== me && reactions[l.id]?.[em]?.vote === 1), // 👍 od toho druhého
   both: l => Object.keys(NAMES).every(em => reactions[l.id]?.[em]?.vote === 1),          // oba 👍
   mine: l => reactions[l.id]?.[me]?.vote === 1,                                          // můj ♥
@@ -738,7 +756,7 @@ function filtered(){
   const ppm = l => l.area_m2 ? cost(l)/l.area_m2 : 1e9;
   const cost = l => l.rent ? l.total : 1e9;   // byty bez ceny až na konec
   const sorters = {
-    new: (a,b)=> addedAt(b)-addedAt(a),
+    new: (a,b)=> latestAt(b)-latestAt(a),
     total: (a,b)=> cost(a)-cost(b), rent: (a,b)=> (a.rent||1e9)-(b.rent||1e9),
     area: (a,b)=> (b.area_m2||0)-(a.area_m2||0),
     disp: (a,b)=> (a.disposition||"").localeCompare(b.disposition||"") || cost(a)-cost(b),
@@ -826,13 +844,14 @@ function card(l){
       <div class="pics">${picsHtml(l)}</div>
       <div class="badge"><div class="price">${priceHtml(l)}</div></div>
       <div class="commb">${commTag(l)}</div>
-      ${!available(l)?`<div class="goneb">Už není v nabídce</div>`:addedWithin(l,NEW_DAYS)?`<div class="newb">🆕 ${addedText(l)}</div>`:""}
+      ${!available(l)?`<div class="goneb">Už není v nabídce</div>`:cheaper(l)?`<div class="newb drop">${dropBadge(l)}</div>`:addedWithin(l,NEW_DAYS)?`<div class="newb">🆕 ${addedText(l)}</div>`:""}
       <div class="npics" ${n>1?"":"hidden"}>📷 ${n}</div>
     </div>
     <div class="body">
       <div>
         <div class="title">${esc(l.disposition)} · ${l.area_m2||"?"} m² <span>· ${esc(l.locality)}</span></div>
         <div class="sub" title="${esc(l.fees_note)}">${feesLine(l)}</div>
+        ${dropLine(l)}
         <div class="sub">🔐 Kauce: <b style="color:var(--ink)">${l.deposit ? fmt(l.deposit)+" Kč" : "neuvedena"}</b>${l.deposit && l.rent ? ` <span>(${(l.deposit/l.rent).toFixed(1).replace(".0","").replace(".",",")}× nájem)</span>` : ""}</div>
       </div>
       <div class="sub">${available(l) ? "🟢 V nabídce" : "Už není v nabídce"} · přidáno ${addedText(l)} · naposledy viděno ${seenText(l)}</div>
@@ -872,7 +891,7 @@ function render(){
   $("#count").textContent = `${items.length} bytů`;
   updateGoneBtn(); updateAgeInfo(items.length); showLikes();
   $("#list").innerHTML = items.length ? ""
-    : `<div class="empty"><b>Zatím nic</b>${listings.length ? (age ? "Všechno nové už máš ohodnocené, nebo to schovávají Filtry." : "Žádný byt neodpovídá filtrům.") : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
+    : `<div class="empty"><b>Zatím nic</b>${listings.length ? (tab === "cheaper" && !age ? "Teď nic zlevněného. Jakmile některý byt zlevní, objeví se tady." : age ? "Všechno nové už máš ohodnocené, nebo to schovávají Filtry." : "Žádný byt neodpovídá filtrům.") : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
   more();
   if (view === "map") drawMap(items);
   if (view === "swipe") drawDeck();
@@ -948,7 +967,7 @@ $("#home").onclick = async () => {
 let deck = [], photo = 0, swHistory = [];
 function swipeItems(){
   // byty podle filtrů, které jsem ještě nehodnotil
-  return filteredBase().filter(TABS.unrated).sort((a, b) => addedAt(b) - addedAt(a));
+  return filteredBase().filter(TABS.unrated).sort((a, b) => latestAt(b) - latestAt(a));
 }
 function swCard(l, back){
   const pics = photosOf(l);
@@ -960,7 +979,7 @@ function swCard(l, back){
       <div class="p">${priceHtml(l)}</div>
       <div class="t">${esc(l.disposition)} · ${l.area_m2||"?"} m² · ${esc(l.locality)}</div>
       <div class="s">${feesLine(l)} · kauce ${l.deposit ? fmt(l.deposit)+" Kč" : "neuvedena"}</div>
-      <div class="tags">${addedWithin(l,NEW_DAYS)?`<span class="tag">🆕 přidáno ${addedText(l)}</span>`:""}${commTag(l)}</div>
+      <div class="tags">${cheaper(l)?`<span class="tag g">${dropBadge(l)}</span>`:""}${addedWithin(l,NEW_DAYS)?`<span class="tag">🆕 přidáno ${addedText(l)}</span>`:""}${commTag(l)}</div>
     </div>
   </div>`;
 }
@@ -1102,9 +1121,9 @@ document.addEventListener("click", async e => {
   }
   if (b.dataset.vote){
     const v = +b.dataset.vote, cur = reactions[id]?.[me]?.vote;
-    const vote = cur === v ? null : v;
-    await saveReaction(id, { vote });
     const l = listings.find(x => x.id === id);
+    const vote = cur === v && !(l && secondChance(l)) ? null : v;   // 👎 podruhé po slevě = pořád ne
+    await saveReaction(id, { vote });
     if (age && view === "list" && l && current.includes(l) && !TABS.unrated(l)) leaveNew(l);
     else refreshCard(id);
     if (vote === 1) cheerMatch(id);
