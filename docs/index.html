@@ -121,6 +121,18 @@
   .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
   .age{flex:1 1 0;min-width:0;max-width:340px;background:#e9e2d6;border-radius:999px;scrollbar-width:none}
   .age button{flex:1 0 auto;font-size:13.5px;padding:7px 5px;border-radius:999px}
+  .agel{align-self:center;padding:0 2px 0 9px;font-size:12.5px;font-weight:600;color:var(--mute)}
+  /* čekají nové byty → svítí, dokud je neohodnotím */
+  .age.glow{background:var(--terra-soft);animation:glow 2.4s ease-in-out infinite}
+  .age.glow .agel{color:var(--terra)}
+  .age.glow button.has i{background:var(--terra);color:#fff;opacity:1;border-radius:99px;padding:1px 5px}
+  @keyframes glow{0%,100%{box-shadow:0 0 0 1.5px var(--terra)}50%{box-shadow:0 0 0 1.5px var(--terra),0 0 12px 2px rgba(196,100,58,.55)}}
+  @media (prefers-reduced-motion:reduce){.age.glow{animation:none;box-shadow:0 0 0 1.5px var(--terra)}}
+  .card.leave{opacity:0;transform:scale(.96);transition:opacity .2s,transform .2s}
+  #toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1500;display:flex;gap:14px;align-items:center;
+         background:var(--ink);color:#fff;border-radius:999px;padding:10px 18px;font-size:14px;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+  #toast[hidden]{display:none}
+  #toast button{border:0;background:none;color:#ffc9ae;font-weight:600;padding:4px;cursor:pointer}
   .age button i{font-style:normal;opacity:.6;margin-left:3px;font-size:12px}
   /* velká tlačítka jako Tinder */
   .votes{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 4px}
@@ -193,6 +205,9 @@
     .card{transition:none}
     .brand{font-size:19px}
     #sort{font-size:13px;padding:8px 24px 8px 12px;background-position:right 10px center}
+    #sort{max-width:118px}
+    .agel{padding-left:7px;font-size:12px}
+    .age button{font-size:13px;padding:7px 4px}
     #list{grid-template-columns:1fr;gap:14px}
     main{padding:12px 10px 60px}
     #filters.open{grid-template-columns:1fr}
@@ -233,10 +248,11 @@
       <option value="disp">Dispozice</option>
       <option value="ppm">Kč/m² ↑</option>
     </select>
-    <div class="seg age" id="age" role="group" aria-label="Kdy byt přibyl">
-      <button data-age="0">Vše</button>
-      <button data-age="7" title="Přibyly za poslední týden">Týden<i></i></button>
-      <button data-age="14" title="Přibyly za poslední 2 týdny">2 týdny<i></i></button>
+    <div class="seg age" id="age" role="group" aria-label="Nové byty, které jsi ještě nehodnotil/a">
+      <button data-age="0" hidden>Vše</button>
+      <span class="agel">Nové</span>
+      <button data-age="7" title="Přibyly za poslední týden a ještě nemají tvůj hlas">týden<i></i></button>
+      <button data-age="14" title="Přibyly za poslední 2 týdny a ještě nemají tvůj hlas">2 týdny<i></i></button>
     </div>
   </div>
   <div class="tabs" id="tabs">
@@ -244,7 +260,7 @@
     <button data-tab="both">💚 Líbí se oběma<i></i></button>
     <button data-tab="mine">👍 Líbí se mně<i></i></button>
     <button data-tab="partner"><span id="partnerTab">💛 Líbí se druhému</span><i></i></button>
-    <button data-tab="unrated">🆕 Nehodnocené mnou<i></i></button>
+    <button data-tab="unrated">⏳ Nehodnocené mnou<i></i></button>
     <button data-tab="rejected">👎 Zamítnuté<i></i></button>
   </div>
   <div id="filters">
@@ -307,6 +323,7 @@
   <p class="sub" id="ageInfo" hidden style="margin:0 4px 12px"></p>
   <button class="btn" id="goneBtn" hidden style="margin-bottom:12px"></button>
   <div id="list"></div>
+  <div id="toast" role="status" hidden><span></span><button id="toastUndo">Vrátit</button></div>
 </main>
 </div>
 
@@ -345,12 +362,12 @@ function addedText(l){
   const n = Math.round((midnight(Date.now()) - midnight(t)) / DAY);
   return n <= 0 ? "dnes" : n === 1 ? "včera" : n <= 14 ? `před ${n} dny` : new Date(t).toLocaleDateString("cs-CZ");
 }
-let age = 0;   // 0 = všechny, jinak jen byty přidané za posledních tolik dní
+// „Nové“: byty přidané za posledních `age` dní, které jsem ještě nehodnotil. 0 = vypnuto, platí záložky.
+let age = 0;
+const inView = l => (age ? TABS.unrated : TABS[tab])(l);
 document.addEventListener("click", e => {
   const b = e.target.closest("#age button"); if (!b) return;
   age = +b.dataset.age; photo = 0;
-  // nové byty hledáme ve všech – v „Líbí se…“ by skoro žádné nebyly, protože je ještě nikdo nehodnotil
-  if (age && view !== "swipe"){ tab = "all"; localStorage.setItem("jdb-tab", tab); $("#tabs").scrollLeft = 0; }
   render();
 });
 // věta nad seznamem: kolik bytů opravdu přibylo a proč některé nejsou vidět
@@ -360,17 +377,15 @@ function updateAgeInfo(visible){
   const f = getFilters(), added = listings.filter(l => addedWithin(l, age) &&
     ["2+1", "3+kk", "3+1"].includes(l.disposition) && l.total <= MAX_TOTAL && (l.area_m2||0) >= MIN_AREA);
   const byFilters = new Set(filteredBase({ ...f, gone: true }));
-  const n = { gone: 0, filters: 0, no: 0, tab: 0 };
+  const n = { gone: 0, filters: 0, rated: 0 };
   added.forEach(l => {
-    if (!f.gone && !available(l)) n.gone++;
+    if (!TABS.unrated(l)) n.rated++;
+    else if (!f.gone && !available(l)) n.gone++;
     else if (!byFilters.has(l)) n.filters++;
-    else if (TABS[tab](l)) return;
-    else if (tab === "all") n.no++;
-    else n.tab++;
   });
-  const why = [n.no && `${n.no} máš 👎`, n.tab && `${n.tab} je v jiných záložkách`,
-    n.filters && `${n.filters} schovávají Filtry`, n.gone && `${n.gone} už není v nabídce`].filter(Boolean);
-  el.textContent = `Za poslední ${age === 7 ? "týden" : "2 týdny"} přibylo bytů: ${added.length}. Tady vidíš ${visible}` + (why.length ? `, ${why.join(", ")}.` : ".");
+  const why = [n.rated && `${n.rated} už máš ohodnoceno`, n.filters && `${n.filters} schovávají Filtry`,
+    n.gone && `${n.gone} už není v nabídce`].filter(Boolean);
+  el.textContent = `Za poslední ${age === 7 ? "týden" : "2 týdny"} přibylo bytů: ${added.length}. Čeká na tebe ${visible}` + (why.length ? `, ${why.join(", ")}.` : ".");
 }
 
 // ---------- fotky ----------
@@ -608,7 +623,7 @@ let tab = localStorage.getItem("jdb-tab") || "all";
 if (!TABS[tab]) tab = "all";
 document.addEventListener("click", e => {
   const b = e.target.closest("#tabs button"); if (!b) return;
-  tab = b.dataset.tab; localStorage.setItem("jdb-tab", tab); render();
+  tab = b.dataset.tab; age = 0; localStorage.setItem("jdb-tab", tab); render();
 });
 
 function filtered(){
@@ -623,24 +638,27 @@ function filtered(){
     disp: (a,b)=> (a.disposition||"").localeCompare(b.disposition||"") || cost(a)-cost(b),
     ppm: (a,b)=> ppm(a)-ppm(b)
   };
-  const base = filteredBase();
-  updateTabCounts(base);
-  return base.filter(TABS[tab]).sort(sorters[f.sort]);
+  updateTabCounts();
+  return filteredBase(f).filter(inView).sort(sorters[f.sort]);
 }
 // čísla u záložek podle hlasů (volá se i hned po každém 👍/👎)
-function updateTabCounts(base = filteredBase()){
+function updateTabCounts(){
+  const base = filteredBase({ ...getFilters(), age: 0 });
   const counts = {}; Object.keys(TABS).forEach(t => counts[t] = base.filter(TABS[t]).length);
   document.querySelectorAll("#tabs button").forEach(b => {
-    b.classList.toggle("on", b.dataset.tab === tab);
+    b.classList.toggle("on", !age && b.dataset.tab === tab);
     b.querySelector("i").textContent = counts[b.dataset.tab];
   });
-  // kolik nových je v záložce Všechny, kam přepínač vede (ve swipe jen ty, které jsem ještě nehodnotil)
-  const inTab = filteredBase({ ...getFilters(), age: 0 }).filter(view === "swipe" ? TABS.unrated : TABS.all);
+  // kolik nových na mě ještě čeká
+  const waiting = base.filter(TABS.unrated);
   document.querySelectorAll("#age button").forEach(b => {
     const days = +b.dataset.age;
     b.classList.toggle("on", days === age); b.setAttribute("aria-pressed", days === age);
-    if (days) b.querySelector("i").textContent = inTab.filter(l => addedWithin(l, days)).length;
+    if (!days) return;
+    const n = waiting.filter(l => addedWithin(l, days)).length;
+    b.querySelector("i").textContent = n; b.classList.toggle("has", days === NEW_DAYS && n > 0);
   });
+  $("#age").classList.toggle("glow", waiting.some(l => addedWithin(l, NEW_DAYS)));
 }
 function filteredBase(f = getFilters()){
   return listings.filter(l =>
@@ -742,7 +760,7 @@ function render(){
   $("#count").textContent = `${items.length} bytů`;
   updateGoneBtn(); updateAgeInfo(items.length);
   $("#list").innerHTML = items.length ? ""
-    : `<div class="empty"><b>Zatím nic</b>${listings.length ? (age ? `Za ${age === 7 ? "poslední týden" : "poslední 2 týdny"} tu nic nového není.` : "Žádný byt neodpovídá filtrům.") : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
+    : `<div class="empty"><b>Zatím nic</b>${listings.length ? (age ? "Všechno nové už máš ohodnocené, nebo to schovávají Filtry." : "Žádný byt neodpovídá filtrům.") : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
   more();
   if (view === "map") drawMap(items);
   if (view === "swipe") drawDeck();
@@ -750,7 +768,7 @@ function render(){
 
 // tlačítko nad seznamem: stažené byty jsou schované, ukážou se jen na přání
 function updateGoneBtn(){
-  const n = filteredBase({ ...getFilters(), gone: true }).filter(l => TABS[tab](l) && !available(l)).length;
+  const n = filteredBase({ ...getFilters(), gone: true }).filter(l => inView(l) && !available(l)).length;
   const b = $("#goneBtn"); b.hidden = view !== "list" || !n;
   b.textContent = $("#fGone").checked ? "Schovat byty, které už nejsou v nabídce" : `Ukázat i byty, které už nejsou v nabídce (${n})`;
 }
@@ -798,6 +816,7 @@ function setView(v){
   $("#list").style.display = v==="list" ? "grid" : "none";
   $("#swipe").style.display = v==="swipe" ? "block" : "none";
   $("#tabs").style.display = v==="swipe" ? "none" : "flex";
+  $("#age [data-age='0']").hidden = v!=="swipe";   // jinde se z Nových odchází ťuknutím na záložku
   $("#sort").style.display = v==="swipe" ? "none" : "";   // swipe jde vždy od nejnovějších
   document.querySelectorAll("#viewsw button").forEach(b => b.classList.toggle("on", b.dataset.view === v));
   render();
@@ -806,7 +825,7 @@ document.querySelectorAll("#viewsw button").forEach(b => b.onclick = () => setVi
 
 // logo = domů: záložka Všechny, seznam, nahoru a čerstvá data (místo F5)
 $("#home").onclick = async () => {
-  tab = "all"; localStorage.setItem("jdb-tab", tab);
+  tab = "all"; age = 0; localStorage.setItem("jdb-tab", tab);
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   window.scrollTo({ top: 0, behavior: "smooth" });
   setView("list");
@@ -928,6 +947,30 @@ $("#swNo").onclick = () => swipeVote(-1);
 $("#swUndo").onclick = async () => { const id = swHistory.pop(); if (!id) return; await saveReaction(id, { vote: null }); photo = 0; drawDeck(); };
 $("#swOpen").onclick = () => { const l = deck[0]; if (!l) return; setView("list"); location.hash = "l=" + encodeURIComponent(l.id); focusFromHash(); };
 
+// ---------- ohodnocený byt zmizí z Nových ----------
+let toastTimer = null, undoLeave = null;
+function leaveNew(l){
+  const el = document.getElementById("c-" + l.id), at = current.indexOf(l), vote = reactions[l.id][me].vote;
+  current.splice(at, 1); shown--;
+  undoLeave = async () => {
+    await saveReaction(l.id, { vote: null });
+    if (!TABS.unrated(l)) return;
+    const next = current[at] && document.getElementById("c-" + current[at].id);
+    if (!age || !next){ render(); return; }
+    current.splice(at, 0, l); shown++;
+    next.insertAdjacentHTML("beforebegin", card(l)); watchPics(); countLeft();
+  };
+  $("#toast span").textContent = vote === 1 ? "👍 Uloženo, najdeš ho v Líbí se mně" : "👎 Pryč z nových";
+  $("#toast").hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("#toast").hidden = true; }, 6000);
+  countLeft();
+  if (!el) return;
+  el.classList.add("leave");
+  setTimeout(() => { el.remove(); if (age && !current.length) render(); }, 200);
+}
+function countLeft(){ $("#count").textContent = `${current.length} bytů`; updateGoneBtn(); updateAgeInfo(current.length); }
+$("#toastUndo").onclick = () => { $("#toast").hidden = true; undoLeave?.(); undoLeave = null; };
+
 // ---------- akce ----------
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -941,7 +984,9 @@ document.addEventListener("click", async e => {
     const v = +b.dataset.vote, cur = reactions[id]?.[me]?.vote;
     const vote = cur === v ? null : v;
     await saveReaction(id, { vote });
-    refreshCard(id);
+    const l = listings.find(x => x.id === id);
+    if (age && view === "list" && l && current.includes(l) && !TABS.unrated(l)) leaveNew(l);
+    else refreshCard(id);
   }
 });
 document.addEventListener("focusout", async e => {
