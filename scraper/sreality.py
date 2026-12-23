@@ -26,7 +26,7 @@ HEADERS = {
 DISPOSITIONS = {5: "2+1", 6: "3+kk", 7: "3+1"}
 LIMIT = 100
 MAX_PAGES = 100
-NEWEST_PAGES = 2   # rychlá kontrola: 200 nejnovějších
+NEWEST_PAGES = 10   # pojistka rychlé kontroly, kdyby filtry v API přestaly platit (s nimi je to asi 5 stránek)
 DELAY = 1.0  # sekundy mezi požadavky – šetrně
 _debug_printed = {"row": False, "detail": False}
 
@@ -42,7 +42,7 @@ def _get(url, params=None, quiet=False):
                 return r.json()
             if not quiet:
                 print(f"  ! HTTP {r.status_code} pro {r.url}  {r.text[:200]!r}")
-            if r.status_code in (400, 404):
+            if r.status_code in (400, 404, 422):
                 return None
         except Exception as e:
             print(f"  ! chyba {e} pro {url}")
@@ -101,7 +101,8 @@ def row_area(row):
 def fetch_list(max_rent: int, min_area: int = 0, newest: bool = False):
     """Vrátí (dict hash_id -> řádek výpisu, kompletní_sweep: bool). Filtruje Praha, 2+1/3+kk/3+1, nájem ≤ max.
 
-    newest=True: jen první stránky od nejnovějších (rychlá kontrola), výsledek nikdy není kompletní.
+    newest=True: rychlá kontrola. Pořadí ve výpisu neodpovídá stáří (parametr sort API ignoruje), proto i ona
+    čte celý vyfiltrovaný výpis; výsledek ale nikdy nevydává za kompletní.
     """
     base = {
         "category_main_cb": 1,         # byty
@@ -109,11 +110,9 @@ def fetch_list(max_rent: int, min_area: int = 0, newest: bool = False):
         "locality_district_id": 47,    # Praha
         "limit": LIMIT,
     }
-    # zkusíme poslat i filtry dispozice a ceny – když je API nezná, ignoruje je nebo vrátí 400
-    extra = {"category_sub_cb": "5|6|7", "czk_price_summary_order2": f"0|{max_rent}"}
-    use_extra = not newest
-    if newest:
-        base["sort"] = "-date"
+    # filtry dispozice a ceny: 5 stránek místo 37 – když je API přestane brát, filtruje se až u nás
+    extra = {"category_sub_cb": ",".join(map(str, DISPOSITIONS)), "price_to": max_rent}
+    use_extra = True
     found, complete, offset, total = {}, True, 0, None
     for page in range(NEWEST_PAGES if newest else MAX_PAGES):
         params = {**base, **(extra if use_extra else {}), "offset": offset}
