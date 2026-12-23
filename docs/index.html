@@ -145,6 +145,9 @@
   .vote.down{color:var(--red)} .vote.up{color:#e0465e}
   .vote.down.on{background:var(--red-soft);border-color:var(--red);border-width:3px}
   .vote.up.on{background:var(--green-soft);border-color:var(--green);border-width:3px}
+  .why{display:grid;gap:4px;font-size:13px;line-height:1.35;background:var(--acc-soft);border-radius:12px;padding:9px 12px}
+  .why b{font-weight:600}
+  .why .no{color:var(--mute)}
   .partner{text-align:center;font-size:13px;color:var(--mute);line-height:1.3}
   .partner b{display:block;font-size:20px}
   .viewsw{display:flex;background:#e9e2d6;border-radius:999px;padding:3px}
@@ -245,6 +248,7 @@
   <div class="row" style="margin-top:10px">
     <select id="sort">
       <option value="new">Nejnovější</option>
+      <option value="best">Nejlepší</option>
       <option value="total">Cena celkem ↑</option>
       <option value="rent">Nájem ↑</option>
       <option value="area">Plocha ↓</option>
@@ -325,6 +329,7 @@
   </div>
   <p id="checked" hidden></p>
   <p class="sub" id="ageInfo" hidden style="margin:0 4px 12px"></p>
+  <p class="sub" id="bestInfo" hidden style="margin:0 4px 12px"></p>
   <button class="btn" id="goneBtn" hidden style="margin-bottom:12px"></button>
   <div id="list"></div>
   <div id="toast" role="status" hidden><span></span><button id="toastUndo">Vrátit</button></div>
@@ -676,7 +681,13 @@ function filtered(){
     ppm: (a,b)=> ppm(a)-ppm(b)
   };
   updateTabCounts();
-  return filteredBase(f).filter(inView).sort(sorters[f.sort]);
+  const items = filteredBase(f).filter(inView);
+  if (f.sort === "best"){
+    learnTaste();
+    const score = new Map(items.map(l => [l, judge(l).score]));
+    return items.sort((a,b)=> score.get(b)-score.get(a) || addedAt(b)-addedAt(a));
+  }
+  return items.sort(sorters[f.sort]);
 }
 // čísla u záložek podle hlasů (volá se i hned po každém 👍/👎)
 function updateTabCounts(){
@@ -711,6 +722,129 @@ function filteredBase(f = getFilters()){
     (f.gone || available(l)) &&
     addedWithin(l, f.age)
   );
+}
+
+// ---------- nejlepší pro nás ----------
+// Žádná AI, jen počítání: u každé vlastnosti bytu (čtvrť, balkon, provize…) se porovná, jak často jí
+// dáváme 👍 oproti našemu běžnému průměru. Každý z nás se počítá zvlášť a oba mají stejnou váhu.
+// Co v inzerátu chybí, to se nepočítá ani pro byt, ani proti němu.
+const MIN_VOTES = 5;      // tolik 👍 i 👎 je potřeba, aby se dal vkus odhadnout
+const CAUTION = 6;        // z pár hlasů neděláme velké závěry (čím víc, tím opatrnější)
+const QUARTERS = new Set(("Běchovice,Benice,Bohnice,Braník,Břevnov,Březiněves,Bubeneč,Čakovice,Černý Most,Čimice,Dejvice,Dolní Chabry,Dolní Měcholupy,Dolní Počernice," +
+  "Dubeč,Ďáblice,Háje,Hájek,Hloubětín,Hlubočepy,Hodkovičky,Holešovice,Holyně,Horní Měcholupy,Horní Počernice,Hostavice,Hostivař,Hradčany,Hrdlořezy,Chodov,Cholupice," +
+  "Jinonice,Josefov,Kamýk,Karlín,Kbely,Klánovice,Kobylisy,Koloděje,Kolovraty,Komořany,Košíře,Královice,Krč,Křeslice,Kunratice,Kyje,Lahovice,Letňany,Lhotka,Libeň,Liboc," +
+  "Libuš,Lipany,Lipence,Lochkov,Lysolaje,Malá Chuchle,Malá Strana,Malešice,Michle,Miškovice,Modřany,Motol,Nebušice,Nedvězí,Nové Město,Nusle,Petrovice,Písnice,Pitkovice," +
+  "Podolí,Prosek,Přední Kopanina,Radlice,Radotín,Ruzyně,Řeporyje,Řepy,Satalice,Sedlec,Slivenec,Smíchov,Sobín,Staré Město,Stodůlky,Strašnice,Střešovice,Střížkov,Suchdol," +
+  "Šeberov,Štěrboholy,Točná,Troja,Třebonice,Třeboradice,Uhříněves,Újezd,Újezd nad Lesy,Veleslavín,Velká Chuchle,Vinohrady,Vinoř,Vokovice,Vršovice,Vysočany,Vyšehrad," +
+  "Záběhlice,Zadní Kopanina,Zbraslav,Zličín,Žižkov").split(","));
+const quarterOf = l => (l.locality || "").split(/\s*[,–-]\s*/).find(p => QUARTERS.has(p)) || null;
+function kmFromCentre(l){
+  if (!l.lat || !l.lon) return null;
+  return Math.hypot((l.lat - 50.0875) * 111.2, (l.lon - 14.4213) * 71.4);
+}
+// celková cena se dá poctivě porovnat, jen když známe nájem i všechny poplatky
+const fullPrice = l => l.rent && l.area_m2 && ["znamé", "v ceně"].includes(l.fees_status) ? l.total : null;
+// vlastnosti bytu: druh → popisek
+function traits(l){
+  const copies = [l, ...(dupsOf[l.id] || [])], first = f => copies.map(f).find(x => x != null) ?? null;
+  const t = {}, km = first(kmFromCentre), furn = first(x => x.furnished || null), price = fullPrice(l), m2 = +l.area_m2;
+  t.quarter = first(quarterOf);
+  if (km != null) t.ring = km < 4 ? "do 4 km od centra" : km < 7 ? "4 až 7 km od centra" : "přes 7 km od centra";
+  t.disp = l.disposition;
+  if (m2) t.area = m2 < 70 ? "60 až 69 m²" : m2 < 80 ? "70 až 79 m²" : "80 m² a víc";
+  t.comm = { "bez": "bez provize", "s provizí": "s provizí", "nejasné": "nejasná provize" }[l.commission];
+  if (copies.some(x => x.balcony)) t.balcony = "balkon nebo terasa";   // když chybí, často to jen nikdo nenapsal
+  if (furn) t.furn = /část/i.test(furn) ? "částečně vybavený" : /^ne/i.test(furn) ? "nevybavený" : /^(ano|vybav|zaří)/i.test(furn) ? "vybavený" : null;
+  if (price) t.price = price <= 25000 ? "celkem do 25 000 Kč" : price <= 28000 ? "celkem 25 až 28 tisíc" : "celkem přes 28 tisíc";
+  return t;
+}
+let taste = null;
+function learnTaste(){
+  taste = { traits: new Map(listings.map(l => [l, traits(l)])), people: [] };
+  taste.offer = listings.filter(l => available(l) && fullPrice(l));
+  Object.keys(NAMES).forEach(em => {
+    const p = { em, up: 0, all: 0, by: {} };
+    listings.forEach(l => {
+      const v = reactions[l.id]?.[em]?.vote; if (v !== 1 && v !== -1) return;
+      p.all++; if (v === 1) p.up++;
+      Object.entries(taste.traits.get(l)).forEach(([kind, label]) => {
+        if (!label) return;
+        const c = p.by[kind + label] ||= { up: 0, all: 0 };
+        c.all++; if (v === 1) c.up++;
+      });
+    });
+    p.ready = p.up >= MIN_VOTES && p.all - p.up >= MIN_VOTES;
+    taste.people.push(p);
+  });
+}
+// o kolik procent je byt levnější (+) nebo dražší (−) na metr než podobné byty, které sledujeme
+function priceVsSimilar(l){
+  const price = fullPrice(l); if (!price) return null;
+  const t = taste.traits.get(l);
+  const similar = taste.offer.filter(x => x !== l && x.disposition === l.disposition && Math.abs(x.area_m2 - l.area_m2) <= 10);
+  for (const [kind, where] of [["quarter", t.quarter], ["ring", t.ring], [null, "v celé Praze"]]){
+    const near = !kind ? similar : t[kind] ? similar.filter(x => taste.traits.get(x)[kind] === t[kind]) : [];
+    if (near.length < 5) continue;
+    const ppm = near.map(x => x.total / x.area_m2).sort((a, b) => a - b), mid = ppm.length >> 1;
+    const usual = ppm.length % 2 ? ppm[mid] : (ppm[mid - 1] + ppm[mid]) / 2;
+    return { pct: Math.round((1 - price / l.area_m2 / usual) * 100), n: near.length, where };
+  }
+  return null;
+}
+const logit = p => Math.log(p / (1 - p));
+// skóre bytu + důvody pro a proti, nejsilnější první
+function judge(l){
+  const plus = [], minus = [], people = taste.people.filter(p => p.ready), t = taste.traits.get(l);
+  let score = 0;
+  // přímé hlasy váží nejvíc; svůj vlastní vidím na tlačítku, tak ho mezi důvody neopakujeme
+  taste.people.forEach(p => {
+    const v = reactions[l.id]?.[p.em]?.vote; if (v !== 1 && v !== -1) return;
+    score += v === 1 ? 1.5 : -3;
+    if (p.em === me) return;
+    const who = { Sebastian: "Sebovi", Lucka: "Lucce" }[NAMES[p.em]] || NAMES[p.em];
+    if (v === 1) plus.push({ w: 9, html: `<b>${TABS.both(l) ? "líbí se vám oběma" : `${esc(who)} se líbí`}</b>` });
+    else minus.push({ w: 9, html: `<b>${esc(who)} se nelíbí</b>` });
+  });
+  Object.entries(t).forEach(([kind, label]) => {
+    if (!label) return;
+    const views = people.map(p => {
+      // vlastní hlas pro tenhle byt se nepočítá, jinak by byt chválil sám sebe
+      const own = reactions[l.id]?.[p.em]?.vote, voted = own === 1 || own === -1 ? 1 : 0, up = own === 1 ? 1 : 0;
+      const c = p.by[kind + label] || { up: 0, all: 0 }, n = c.all - voted, k = c.up - up;
+      const usual = (p.up - up + 1) / (p.all - voted + 2), rate = (k + CAUTION * usual) / (n + CAUTION);
+      return { p, n, rate: n ? k / n : 0, usual: (p.up - up) / (p.all - voted), w: logit(rate) - logit(usual) };
+    });
+    const w = views.reduce((s, v) => s + v.w, 0) / (views.length || 1);
+    score += w;
+    if (Math.abs(w) < 0.25) return;   // drobné rozdíly můžou být náhoda
+    const agree = views.filter(v => v.w * w > 0 && v.n >= MIN_VOTES); if (!agree.length) return;
+    const pct = f => Math.round(agree.reduce((s, v) => s + f(v), 0) / agree.length * 100);
+    const a = pct(v => v.rate), b = pct(v => v.usual); if (a === b || (a > b) !== (w > 0)) return;
+    const who = agree.length > 1 ? "" : agree[0].p.em === me ? "ty " : NAMES[agree[0].p.em] + " ";
+    (w > 0 ? plus : minus).push({ w: Math.abs(w), html: `<b>${esc(label)}</b> (${esc(who)}👍 ${a} %, běžně ${b} %)` });
+  });
+  const cmp = priceVsSimilar(l);
+  if (cmp){
+    score += Math.max(-0.6, Math.min(0.6, cmp.pct * 0.03));
+    if (Math.abs(cmp.pct) >= 5) (cmp.pct > 0 ? plus : minus).push({ w: Math.abs(cmp.pct) * 0.03,
+      html: `<b>na metr o ${Math.abs(cmp.pct)} % ${cmp.pct > 0 ? "levnější" : "dražší"}</b> než ${cmp.n} podobných, ${esc(cmp.where)}` });
+  }
+  const byWeight = (a, b) => b.w - a.w;
+  return { score, plus: plus.sort(byWeight), minus: minus.sort(byWeight) };
+}
+function whyHtml(l){
+  if ($("#sort").value !== "best" || !taste?.traits.has(l)) return "";
+  const { plus, minus } = judge(l);
+  const lines = [...plus.slice(0, 3).map(r => `<div>➕ ${r.html}</div>`), ...minus.slice(0, plus.length ? 1 : 2).map(r => `<div class="no">➖ ${r.html}</div>`)];
+  return `<div class="why">${lines.join("") || `<div class="no">Ničím nevyčnívá, je kolem vašeho průměru.</div>`}</div>`;
+}
+function updateBestInfo(){
+  const el = $("#bestInfo"); el.hidden = view !== "list" || $("#sort").value !== "best";
+  if (el.hidden) return;
+  const name = p => p.em === me ? "ty" : NAMES[p.em], ready = taste.people.filter(p => p.ready), few = taste.people.filter(p => !p.ready);
+  el.textContent = (ready.length ? `Řazeno podle hlasů: ${ready.map(p => `${name(p)} ${p.up} 👍 a ${p.all - p.up} 👎`).join(", ")}. ` : "") +
+    (few.length ? `Zatím málo hlasů na odhad vkusu: ${few.map(name).join(", ")} (potřeba aspoň ${MIN_VOTES} 👍 a ${MIN_VOTES} 👎). ` : "") +
+    "Cenu porovnáváme jen s byty, které sledujeme, a jen když známe poplatky.";
 }
 
 // ---------- vykreslení ----------
@@ -760,6 +894,7 @@ function card(l){
         <div class="sub" title="${esc(l.fees_note)}">${feesLine(l)}</div>
         <div class="sub">🔐 Kauce: <b style="color:var(--ink)">${l.deposit ? fmt(l.deposit)+" Kč" : "neuvedena"}</b>${l.deposit && l.rent ? ` <span>(${(l.deposit/l.rent).toFixed(1).replace(".0","").replace(".",",")}× nájem)</span>` : ""}</div>
       </div>
+      ${whyHtml(l)}
       <div class="sub">${available(l) ? "🟢 V nabídce" : "Už není v nabídce"} · přidáno ${addedText(l)} · naposledy viděno ${seenText(l)}</div>
       <div class="tags">
         ${l.balcony?`<span class="tag">🌿 balkon/terasa</span>`:""}
@@ -795,7 +930,7 @@ function render(){
   const items = filtered();
   current = items; shown = 0;
   $("#count").textContent = `${items.length} bytů`;
-  updateGoneBtn(); updateAgeInfo(items.length);
+  updateGoneBtn(); updateAgeInfo(items.length); updateBestInfo();
   $("#list").innerHTML = items.length ? ""
     : `<div class="empty"><b>Zatím nic</b>${listings.length ? (age ? "Všechno nové už máš ohodnocené, nebo to schovávají Filtry." : "Žádný byt neodpovídá filtrům.") : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
   more();
