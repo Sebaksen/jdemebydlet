@@ -100,6 +100,8 @@ def fetch_list(max_rent: int, min_area: int = 0, newest: bool = False):
             new += 1
             if disp not in WANTED or (price and price > max_rent) or (min_area and area and area < min_area):
                 continue
+            if price is None and re.search(r"\b(Pronajato|Rezervováno)\b", c.get_text(" ", strip=True)):
+                continue   # portál nechává ve výpisu i byty, které už jsou pryč
             loc_el = a.find_parent(["h2", "h3"])
             loc = ""
             if loc_el and loc_el.find_next_sibling():
@@ -144,11 +146,14 @@ def fetch_detail(sid: str, row: dict):
     params = _labels(lines)
     t = "\n".join(lines)
     desc = ""
-    i = t.find("POPIS NEMOVITOSTI")
-    if i >= 0:
-        j = t.find("\nCena:", i)
-        desc = t[i + len("POPIS NEMOVITOSTI"): j if j > 0 else i + 6000]
+    # nadpis je v HTML „Popis nemovitosti“ (velká písmena dělá až vzhled stránky)
+    m = re.search(r"^popis nemovitosti$", t, re.I | re.M)
+    if m:
+        j = t.find("\nCena:", m.end())
+        desc = t[m.end(): j if j > 0 else m.end() + 6000]
         desc = re.sub(r"\nvíce$", "", desc.strip())
+    else:
+        print(f"  ! Realitymix {sid}: nenašel jsem popis inzerátu")
     # z celého HTML: přímo jako <img> jsou na stránce jen první tři fotky
     images = list(dict.fromkeys(
         re.findall(r"https://st\.realitymix\.cz/i/\d+/" + sid + r"/nab_\d+\.jpg", html)))

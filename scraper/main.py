@@ -17,12 +17,12 @@ import ulovdomov  # noqa: E402
 import idnes  # noqa: E402
 import realitymix  # noqa: E402
 import reality  # noqa: E402
-from extract import extract  # noqa: E402
+from extract import extract, read_rent, MIN_RENT  # noqa: E402
 
 SOURCES = [sreality, bezrealitky, ulovdomov, idnes, realitymix, reality]   # další portály se přidávají sem
 HOURLY = [reality]   # odmítá část dotazů (HTTP 429) → jen jednou za hodinu a bez rychlé kontroly
 
-PARSER_VERSION = 8   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
+PARSER_VERSION = 9   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
@@ -34,6 +34,7 @@ PHOTO_REFRESH = 15   # u kolika známých inzerátů na portál a běh se znovu 
 MAX_URGENT_PHOTOS = 60   # nejvýš tolik bytů s vyměněnými fotkami najednou
 NEWEST_EVERY = 300   # po kolika sekundách se kontrolují nejnovější inzeráty
 NEWEST_CHECKS = 3    # kolikrát za jeden běh (běh se spouští po 15 minutách)
+RECALC_PER_RUN = 70   # kolik starších záznamů na portál a běh se přepočítá po změně pravidel
 MAX_DETAILS_PER_RUN = 120   # ať první běh netrvá věčnost; zbytek dožene další běh
 
 RECIPIENTS = []
@@ -55,14 +56,26 @@ def sb(method, path, **kw):
     return r.json() if r.text else None
 
 
-def existing_ids(source):
-    ids, offset = set(), 0
+def existing_rows(source):
+    """Uložené byty portálu: id → {rent, portal_rent}. portal_rent je vyplněný jen tam,
+    kde portál uvádí jiný nájem než text inzerátu a platí ten z textu."""
+    out, offset = {}, 0
     while True:
-        rows = sb("GET", f"listings?select=id&source=eq.{source}&limit=1000&offset={offset}")
-        ids.update(r["id"] for r in rows)
+        rows = sb("GET", "listings?select=id,rent,portal_rent:params->>portal_rent"
+                         f"&source=eq.{source}&order=id&limit=1000&offset={offset}")
+        out.update((r["id"], r) for r in rows)
         if len(rows) < 1000:
-            return ids
+            return out
         offset += 1000
+
+
+def seen_rent(old, price):
+    """Nájem známého inzerátu podle nové ceny z výpisu → (nájem, změnila se cena?).
+    Opravený nájem se nesmí přepsat zpátky chybnou cenou z portálu."""
+    was = int(old["portal_rent"]) if old.get("portal_rent") else old.get("rent")
+    if was == price:
+        return old.get("rent"), False
+    return (old.get("rent") if price < MIN_RENT else price), True
 
 
 def active_rows():
@@ -224,9 +237,16 @@ def build_listing(src, sid, basic, detail):
     texts = l.pop("_texts")
     structured = l.pop("_structured")
     is_private = l.pop("_is_private")
+    portal = l["rent"]
+    l["rent"], note = read_rent(texts, portal)
+    l["params"] = dict(l.get("params") or {})
+    if note:   # nájem z portálu nesedí → uložit, co portál uvádí a z jaké věty je správná částka
+        l["params"].update(portal_rent=portal, rent_note=note)
+        print(f"  ~ {src.NAME}:{sid} nájem podle portálu {portal}, podle textu {l['rent']}")
     l.update(extract(texts, l["rent"], structured, is_private))
     l["fingerprint"] = fingerprint(l)
-    l["parser_version"] = PARSER_VERSION
+    # detail se nenačetl → verze 0, ať se příště zkusí znovu
+    l["parser_version"] = PARSER_VERSION if detail else 0
     return l
 
 
@@ -294,7 +314,7 @@ def refresh_photos(src, basics, known, liked):
 def run_source(src, pool, liked=frozenset(), newest=False):
     """Zpracuje jeden portál. Vrací seznam bytů k odeslání na WhatsApp.
 
-    newest=True: rychlá kontrola – jen nejnovější inzeráty, bez obnovy fotek, přepočtu a označování zmizelých.
+    newest=True: rychlá kontrola – jen nejnovější inzeráty, bez obnovy fotek, přepočtu starších záznamů a označování zmizelých.
     """
     name = src.NAME
     now = datetime.now(timezone.utc).isoformat()   # web z něj ukazuje „naposledy zkontrolováno“
@@ -307,19 +327,23 @@ def run_source(src, pool, liked=frozenset(), newest=False):
         print(f"[{name}] žádné inzeráty – portál asi změnil formát nebo blokuje")
         return []
 
-    known = existing_ids(name)
+    known = existing_rows(name)
     all_new = [sid for sid in basics if f"{name}:{sid}" not in known]
     # první běhy (plnění databáze) jsou tiché – jinak by přišly stovky zpráv
     first_run = len(known) == 0 or len(all_new) > 40
 
     # 1) už známé inzeráty – jen obnovit cenu a čas „naposledy viděn“
-    seen_rows = []
+    seen_rows, changed = [], []
     for sid, b in basics.items():
         lid = f"{name}:{sid}"
         price = src.row_price(b)
-        if lid in known and price:
+        if lid in known:
+            # bez ceny ve výpisu (cena na vyžádání) zůstává poslední známý nájem
+            rent, moved = seen_rent(known[lid], int(price)) if price else (known[lid].get("rent"), False)
+            if moved:
+                changed.append(sid)
             seen_rows.append({"id": lid, "source": name, "source_id": sid,
-                              "last_seen": now, "active": True, "rent": int(price)})
+                              "last_seen": now, "active": True, "rent": rent})
     if seen_rows:
         upsert(seen_rows)
 
@@ -338,7 +362,7 @@ def run_source(src, pool, liked=frozenset(), newest=False):
         l["dup_of"] = find_duplicate(l, pool)
         pool.append(l)
         total = (l["rent"] or 0) + (l["fees"] or 0)
-        fits = total <= MAX_TOTAL and (l["fees_status"] != "neuvedeno" or NOTIFY_UNKNOWN_FEES)
+        fits = bool(l["rent"]) and total <= MAX_TOTAL and (l["fees_status"] != "neuvedeno" or NOTIFY_UNKNOWN_FEES)
         l["notified"] = first_run or not fits or not detail or bool(l["dup_of"])
         if not l["notified"]:
             to_notify.append(l)
@@ -351,26 +375,30 @@ def run_source(src, pool, liked=frozenset(), newest=False):
         for l in new_rows:
             if not l["dup_of"] and adopt_duplicates(l, pool):
                 to_notify = [x for x in to_notify if x is not l]   # o tomhle bytu už zpráva šla
-    if newest:
-        return to_notify
 
-    # 2b) starší záznamy zpracované dřívější verzí pravidel → přepočítat (stav, hlasy a poznámky zůstanou)
-    budget = MAX_DETAILS_PER_RUN - len(new_ids)
+    # 2b) změněná cena → načíst znovu; starší záznamy z dřívější verze pravidel → přepočítat
+    #     (stav, hlasy a poznámky zůstanou). Podezřele levné byty mají přednost.
+    #     Rychlá kontrola načte znovu jen ty se změněnou cenou.
+    budget = min(RECALC_PER_RUN, MAX_DETAILS_PER_RUN - len(new_ids))
     if budget > 0:
-        old = sb("GET", f"listings?select=id,source_id&source=eq.{name}&active=eq.true"
-                        f"&parser_version=lt.{PARSER_VERSION}&limit={budget}")
+        old = [] if newest else sb(
+            "GET", f"listings?select=source_id&source=eq.{name}&active=eq.true"
+                   f"&parser_version=lt.{PARSER_VERSION}&order=rent.asc.nullsfirst&limit=1000")
+        todo = [sid for sid in dict.fromkeys(changed + [r["source_id"] for r in old]) if sid in basics][:budget]
         redo = []
-        for r in old:
-            sid = r["source_id"]
-            if sid not in basics:
+        for sid in todo:
+            detail = src.fetch_detail(sid, basics[sid])
+            if not detail:   # nenačtený detail nesmí smazat, co už víme
                 continue
-            l = build_listing(src, sid, basics[sid], src.fetch_detail(sid, basics[sid]))
+            l = build_listing(src, sid, basics[sid], detail)
             if l:
                 l["dup_of"] = find_duplicate(l, pool)
                 redo.append(l)
         if redo:
             upsert(redo)
             print(f"[{name}] přepočítáno starších záznamů: {len(redo)}")
+    if newest:
+        return to_notify
 
     # 2c) obnovit odkazy na fotky (chyba tady nesmí zastavit zbytek)
     try:
