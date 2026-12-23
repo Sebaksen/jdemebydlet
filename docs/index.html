@@ -303,6 +303,7 @@
     </div>
     <div class="swhint" id="swHint">Švihni doprava = chci, doleva = nechci. Ťuknutím na fotku listuješ.</div>
   </div>
+  <p class="sub" id="ageInfo" hidden style="margin:0 4px 12px"></p>
   <button class="btn" id="goneBtn" hidden style="margin-bottom:12px"></button>
   <div id="list"></div>
 </main>
@@ -346,8 +347,30 @@ function addedText(l){
 let age = 0;   // 0 = všechny, jinak jen byty přidané za posledních tolik dní
 document.addEventListener("click", e => {
   const b = e.target.closest("#age button"); if (!b) return;
-  age = +b.dataset.age; photo = 0; render();
+  age = +b.dataset.age; photo = 0;
+  // nové byty hledáme ve všech – v „Líbí se…“ by skoro žádné nebyly, protože je ještě nikdo nehodnotil
+  if (age && view !== "swipe"){ tab = "all"; localStorage.setItem("jdb-tab", tab); $("#tabs").scrollLeft = 0; }
+  render();
 });
+// věta nad seznamem: kolik bytů opravdu přibylo a proč některé nejsou vidět
+function updateAgeInfo(visible){
+  const el = $("#ageInfo"); el.hidden = view !== "list" || !age;
+  if (el.hidden) return;
+  const f = getFilters(), added = listings.filter(l => addedWithin(l, age) &&
+    ["2+1", "3+kk", "3+1"].includes(l.disposition) && l.total <= MAX_TOTAL && (l.area_m2||0) >= MIN_AREA);
+  const byFilters = new Set(filteredBase({ ...f, gone: true }));
+  const n = { gone: 0, filters: 0, no: 0, tab: 0 };
+  added.forEach(l => {
+    if (!f.gone && !available(l)) n.gone++;
+    else if (!byFilters.has(l)) n.filters++;
+    else if (TABS[tab](l)) return;
+    else if (tab === "all") n.no++;
+    else n.tab++;
+  });
+  const why = [n.no && `${n.no} máš 👎`, n.tab && `${n.tab} je v jiných záložkách`,
+    n.filters && `${n.filters} schovávají Filtry`, n.gone && `${n.gone} už není v nabídce`].filter(Boolean);
+  el.textContent = `Za poslední ${age === 7 ? "týden" : "2 týdny"} přibylo bytů: ${added.length}. Tady vidíš ${visible}` + (why.length ? `, ${why.join(", ")}.` : ".");
+}
 
 // ---------- fotky ----------
 // Když se fotka nenačte, zkusí se znovu. Když ani pak ne, přeskočí se a ukáže se další.
@@ -609,8 +632,8 @@ function updateTabCounts(base = filteredBase()){
     b.classList.toggle("on", b.dataset.tab === tab);
     b.querySelector("i").textContent = counts[b.dataset.tab];
   });
-  // kolik nových je v právě otevřené záložce (ve swipe jen ty, které jsem ještě nehodnotil)
-  const inTab = filteredBase({ ...getFilters(), age: 0 }).filter(view === "swipe" ? TABS.unrated : TABS[tab]);
+  // kolik nových je v záložce Všechny, kam přepínač vede (ve swipe jen ty, které jsem ještě nehodnotil)
+  const inTab = filteredBase({ ...getFilters(), age: 0 }).filter(view === "swipe" ? TABS.unrated : TABS.all);
   document.querySelectorAll("#age button").forEach(b => {
     const days = +b.dataset.age;
     b.classList.toggle("on", days === age); b.setAttribute("aria-pressed", days === age);
@@ -711,7 +734,7 @@ function render(){
   const items = filtered();
   current = items; shown = 0;
   $("#count").textContent = `${items.length} bytů`;
-  updateGoneBtn();
+  updateGoneBtn(); updateAgeInfo(items.length);
   $("#list").innerHTML = items.length ? ""
     : `<div class="empty"><b>Zatím nic</b>${listings.length ? (age ? `Za ${age === 7 ? "poslední týden" : "poslední 2 týdny"} tu nic nového není.` : "Žádný byt neodpovídá filtrům.") : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
   more();
