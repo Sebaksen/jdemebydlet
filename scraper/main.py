@@ -21,6 +21,7 @@ import reality  # noqa: E402
 from extract import extract, read_rent, MIN_RENT  # noqa: E402
 
 SOURCES = [sreality, bezrealitky, ulovdomov, idnes, realitymix, reality]   # další portály se přidávají sem
+HOURLY = [reality]   # odmítá část dotazů (HTTP 429) → jen jednou za hodinu a bez rychlé kontroly
 
 PARSER_VERSION = 9   # při změně pravidel zvýšit → starší záznamy se postupně přepočítají
 
@@ -32,6 +33,8 @@ DASHBOARD_URL = (os.environ.get("DASHBOARD_URL") or "").rstrip("/")
 NOTIFY_UNKNOWN_FEES = (os.environ.get("NOTIFY_UNKNOWN_FEES") or "1") == "1"
 PHOTO_REFRESH = 15   # u kolika známých inzerátů na portál a běh se znovu načtou odkazy na fotky
 MAX_URGENT_PHOTOS = 60   # nejvýš tolik bytů s vyměněnými fotkami najednou
+NEWEST_EVERY = 300   # po kolika sekundách se kontrolují nejnovější inzeráty
+NEWEST_CHECKS = 3    # kolikrát za jeden běh (běh se spouští po 15 minutách)
 RECALC_PER_RUN = 70   # kolik starších záznamů na portál a běh se přepočítá po změně pravidel
 MAX_DETAILS_PER_RUN = 120   # ať první běh netrvá věčnost; zbytek dožene další běh
 
@@ -96,31 +99,55 @@ def _dist_m(a, b):
     return math.hypot(dx, dy)
 
 
+def _rank(l):
+    """Pořadí portálu v SOURCES – hlavní karta je z toho, který je dřív (Sreality > Bezrealitky > …)."""
+    return next((i for i, s in enumerate(SOURCES) if s.NAME == l["source"]), 99)
+
+
+def same_flat(o, l):
+    """Stejná dispozice, plocha ±3 m², nájem ±1 500 Kč, do 300 m."""
+    if o.get("disposition") != l.get("disposition"):
+        return False
+    if not (o.get("area_m2") and l.get("area_m2") and abs(float(o["area_m2"]) - float(l["area_m2"])) <= 3):
+        return False
+    if not (o.get("rent") and l.get("rent") and abs(o["rent"] - l["rent"]) <= 1500):
+        return False
+    d = _dist_m(o, l)
+    if d is not None:
+        return d <= 300
+    # bez souřadnic (Realitymix): přísnější shoda – stejná ulice, plocha ±2 m², nájem ±500 Kč
+    return bool(_street(o) and _street(o) == _street(l) and abs(float(o["area_m2"]) - float(l["area_m2"])) <= 2
+                and abs(o["rent"] - l["rent"]) <= 500)
+
+
 def find_duplicate(l, pool):
-    """Stejný byt na jiném portálu: stejná dispozice, plocha ±3 m², nájem ±1 500 Kč, do 300 m."""
-    rank = {s.NAME: i for i, s in enumerate(SOURCES)}
+    """Stejný byt na portálu, který je v SOURCES dřív → id hlavní karty."""
     for o in pool:
-        if o["source"] == l["source"] or o.get("dup_of") or o["id"] == l["id"]:
-            continue
-        # hlavní karta je vždy z portálu, který je v SOURCES dřív (Sreality > Bezrealitky > …)
-        if rank.get(o["source"], 99) >= rank.get(l["source"], 99):
-            continue
-        if o.get("disposition") != l.get("disposition"):
-            continue
-        if not (o.get("area_m2") and l.get("area_m2") and abs(float(o["area_m2"]) - float(l["area_m2"])) <= 3):
-            continue
-        if not (o.get("rent") and l.get("rent") and abs(o["rent"] - l["rent"]) <= 1500):
-            continue
-        d = _dist_m(o, l)
-        if d is not None:
-            if d <= 300:
-                return o["id"]
-            continue
-        # bez souřadnic (Realitymix): přísnější shoda – stejná ulice, plocha ±2 m², nájem ±500 Kč
-        if (_street(o) and _street(o) == _street(l) and abs(float(o["area_m2"]) - float(l["area_m2"])) <= 2
-                and abs(o["rent"] - l["rent"]) <= 500):
+        if not o.get("dup_of") and _rank(o) < _rank(l) and same_flat(o, l):
             return o["id"]
     return None
+
+
+def adopt_duplicates(l, pool):
+    """Byt se nejdřív objevil na portálu, který je v SOURCES později → schovat tu kartu pod novou hlavní.
+
+    Karty, u kterých už je hlas nebo poznámka, nechává být, ať se neztratí. Vrací True, když nějakou schoval.
+    """
+    adopted = False
+    for o in pool:
+        if o.get("dup_of") or _rank(o) <= _rank(l) or not same_flat(o, l):
+            continue
+        oid = quote(o["id"])
+        if sb("GET", f"reactions?select=listing_id&listing_id=eq.{oid}&limit=1"):
+            continue
+        for column in ("id", "dup_of"):
+            sb("PATCH", f"listings?{column}=eq.{oid}", json={"dup_of": l["id"]}, headers={"Prefer": "return=minimal"})
+        for x in pool:
+            if x["id"] == o["id"] or x.get("dup_of") == o["id"]:
+                x["dup_of"] = l["id"]
+        adopted = True
+        print(f"  = {o['id']} je stejný byt jako {l['id']}")
+    return adopted
 
 
 def _street(x):
@@ -285,11 +312,12 @@ def refresh_photos(src, basics, known, liked):
           + " ".join(r["source_id"] for r in rows))
 
 
-def recalc(src, basics, pool, first=(), limit=1000):
-    """Znovu načte a přepočítá inzeráty `first` a záznamy ze starší verze pravidel."""
+def recalc(src, basics, pool, first=(), limit=1000, stale=True):
+    """Znovu načte a přepočítá inzeráty `first` a (když stale) záznamy ze starší verze pravidel."""
     name = src.NAME
-    old = sb("GET", f"listings?select=source_id&source=eq.{name}&active=eq.true"
-                    f"&parser_version=lt.{PARSER_VERSION}&order=rent.asc.nullsfirst&limit=1000")
+    old = [] if not stale else sb(
+        "GET", f"listings?select=source_id&source=eq.{name}&active=eq.true"
+               f"&parser_version=lt.{PARSER_VERSION}&order=rent.asc.nullsfirst&limit=1000")
     todo = [sid for sid in dict.fromkeys([*first, *(r["source_id"] for r in old)]) if sid in basics][:limit]
     done, redo = 0, []
     for i, sid in enumerate(todo, 1):
@@ -323,11 +351,18 @@ def recalc_all():
             sys.exit(1)
 
 
-def run_source(src, pool, now, liked=frozenset()):
-    """Zpracuje jeden portál. Vrací seznam bytů k odeslání na WhatsApp."""
+def run_source(src, pool, liked=frozenset(), newest=False):
+    """Zpracuje jeden portál. Vrací seznam bytů k odeslání na WhatsApp.
+
+    newest=True: rychlá kontrola – jen nejnovější inzeráty, bez obnovy fotek, přepočtu starších záznamů a označování zmizelých.
+    """
     name = src.NAME
-    basics, complete = src.fetch_list(MAX_TOTAL, MIN_AREA)
-    print(f"[{name}] načteno {len(basics)} inzerátů z výpisu (kompletní: {complete})")
+    now = datetime.now(timezone.utc).isoformat()   # web z něj ukazuje „naposledy zkontrolováno“
+    if newest:
+        basics, complete = src.fetch_list(MAX_TOTAL, MIN_AREA, newest=True)
+    else:
+        basics, complete = src.fetch_list(MAX_TOTAL, MIN_AREA)
+    print(f"[{name}] načteno {len(basics)} inzerátů z výpisu ({'rychlá kontrola' if newest else f'kompletní: {complete}'})")
     if not basics:
         print(f"[{name}] žádné inzeráty – portál asi změnil formát nebo blokuje")
         return []
@@ -377,12 +412,18 @@ def run_source(src, pool, now, liked=frozenset()):
               + (f" | duplicita {l['dup_of']}" if l["dup_of"] else ""))
     if new_rows:
         upsert(new_rows)
+        for l in new_rows:
+            if not l["dup_of"] and adopt_duplicates(l, pool):
+                to_notify = [x for x in to_notify if x is not l]   # o tomhle bytu už zpráva šla
 
     # 2b) změněná cena → načíst znovu; starší záznamy z dřívější verze pravidel → přepočítat
     #     (stav, hlasy a poznámky zůstanou). Podezřele levné byty mají přednost.
+    #     Rychlá kontrola načte znovu jen ty se změněnou cenou.
     budget = min(RECALC_PER_RUN, MAX_DETAILS_PER_RUN - len(new_ids))
     if budget > 0:
-        recalc(src, basics, pool, changed, budget)
+        recalc(src, basics, pool, changed, budget, stale=not newest)
+    if newest:
+        return to_notify
 
     # 2c) obnovit odkazy na fotky (chyba tady nesmí zastavit zbytek)
     try:
@@ -401,35 +442,57 @@ def run_source(src, pool, now, liked=frozenset()):
     return to_notify
 
 
+def notify(rows):
+    if not rows or not RECIPIENTS:
+        return
+    if len(rows) > 6:
+        send_whatsapp(f"🏠 {len(rows)} nových bytů do {fmt(MAX_TOTAL)} Kč – mrkni: {DASHBOARD_URL or 'dashboard'}")
+    else:
+        for l in rows:
+            send_whatsapp(message_for(l))
+    ids = ",".join(f'"{l["id"]}"' for l in rows)
+    sb("PATCH", f"listings?id=in.({quote(ids)})", json={"notified": True},
+       headers={"Prefer": "return=minimal"})
+
+
 def main():
+    """Každých 5 minut rychle zkontroluje nejnovější inzeráty, mezi tím projde celé portály jeden po druhém."""
     t0 = time.time()
-    now = datetime.now(timezone.utc).isoformat()
     pool = active_rows()
-    to_notify, failures = [], 0
     try:
         liked = liked_ids()
     except Exception as e:
         print(f"! hlasy se nenačetly: {e!r}")
         liked = set()
-    for src in SOURCES:
-        try:
-            to_notify += run_source(src, pool, now, liked)
-        except Exception as e:   # jeden rozbitý portál nesmí shodit ostatní
-            failures += 1
-            print(f"!! [{src.NAME}] selhal: {e!r}")
 
-    if to_notify and RECIPIENTS:
-        if len(to_notify) > 6:
-            send_whatsapp(f"🏠 {len(to_notify)} nových bytů do {fmt(MAX_TOTAL)} Kč – mrkni: {DASHBOARD_URL or 'dashboard'}")
+    def run(sources, newest=False):
+        """Vrací, kolik portálů selhalo."""
+        found, failed = [], 0
+        for src in sources:
+            try:
+                found += run_source(src, pool, liked, newest)
+            except Exception as e:   # jeden rozbitý portál nesmí shodit ostatní
+                failed += 1
+                print(f"!! [{src.NAME}] selhal: {e!r}")
+        notify(found)
+        return failed
+
+    first_quarter = datetime.now(timezone.utc).minute < 15
+    full = [s for s in SOURCES if s not in HOURLY or first_quarter]
+    todo, checks, failures = list(full), 0, 0
+    while todo or checks < NEWEST_CHECKS:
+        wait = checks * NEWEST_EVERY - (time.time() - t0)
+        if checks < NEWEST_CHECKS and wait <= 0:
+            checks += 1
+            print(f"--- rychlá kontrola {checks}/{NEWEST_CHECKS} ({time.time() - t0:.0f} s)")
+            run([s for s in SOURCES if s not in HOURLY], newest=True)
+        elif todo:
+            failures += run([todo.pop(0)])
         else:
-            for l in to_notify:
-                send_whatsapp(message_for(l))
-        ids = ",".join(f'"{l["id"]}"' for l in to_notify)
-        sb("PATCH", f"listings?id=in.({quote(ids)})", json={"notified": True},
-           headers={"Prefer": "return=minimal"})
+            time.sleep(wait)
 
     print(f"Hotovo za {time.time() - t0:.0f} s")
-    if failures == len(SOURCES):
+    if failures == len(full):
         sys.exit(1)
 
 
