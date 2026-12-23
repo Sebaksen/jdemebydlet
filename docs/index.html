@@ -50,6 +50,12 @@
   #checked{margin:-4px 4px 8px;font-size:12px;color:var(--mute)}
   #checked.late{color:var(--terra)}
   #checked button{border:0;background:none;padding:0;color:var(--acc);font-weight:600;cursor:pointer}
+  /* co se líbí tomu druhému + shody */
+  #likes{display:flex;gap:0 14px;flex-wrap:wrap;align-items:center;margin:-4px 4px 8px;font-size:13.5px;color:var(--mute)}
+  #likes[hidden]{display:none}
+  #likes button{border:0;background:none;padding:4px 0;text-align:left;cursor:pointer;color:var(--ink);text-decoration:underline;text-decoration-color:#cfc6b6;text-underline-offset:4px}
+  #likes button.match{color:var(--green);font-weight:600}
+  #likes button.on{text-decoration-color:var(--terra);text-decoration-thickness:2px}
   .count{font-family:Inter,sans-serif;font-weight:500;font-size:13px;color:var(--mute)}
   .btn{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:8px 14px;cursor:pointer;
        font-weight:500;font-size:14px;transition:background .15s,border-color .15s,transform .1s;white-space:nowrap}
@@ -135,6 +141,11 @@
   #toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1500;display:flex;gap:14px;align-items:center;
          background:var(--ink);color:#fff;border-radius:999px;padding:10px 18px;font-size:14px;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.25)}
   #toast[hidden]{display:none}
+  #toast.match{background:var(--green);font-weight:600;animation:pop .35s ease-out}
+  #toast.match.mid{bottom:auto;top:40%;font-size:16px;padding:14px 22px;pointer-events:none}   /* swipe: přes fotku, ne přes tlačítka */
+  #toast.match button{color:#fff;text-decoration:underline}
+  @keyframes pop{0%{transform:translateX(-50%) scale(.8)}60%{transform:translateX(-50%) scale(1.06)}100%{transform:translateX(-50%)}}
+  @media (prefers-reduced-motion:reduce){#toast.match{animation:none}}
   #toast button{border:0;background:none;color:#ffc9ae;font-weight:600;padding:4px;cursor:pointer}
   .age button i{font-style:normal;opacity:.6;margin-left:3px;font-size:12px}
   /* velká tlačítka jako Tinder */
@@ -323,6 +334,7 @@
     </div>
     <div class="swhint" id="swHint">Švihni doprava = chci, doleva = nechci. Ťuknutím na fotku listuješ.</div>
   </div>
+  <p id="likes" hidden></p>
   <p id="checked" hidden></p>
   <p class="sub" id="ageInfo" hidden style="margin:0 4px 12px"></p>
   <button class="btn" id="goneBtn" hidden style="margin-bottom:12px"></button>
@@ -340,6 +352,9 @@ const SOURCE_LABEL = { sreality: "Sreality", bezrealitky: "Bezrealitky", idnes: 
 let dupsOf = {};
 let me = null, listings = [], reactions = {}, map = null, markers = null, view = "list";
 const STATUSES = [["nový","🆕 nový"],["volat","📞 volat"],["prohlídka","👀 prohlídka"],["ne","✖ ne"],["skrýt","🙈 skrýt"]];
+const DATIVE = { Sebastian: "Sebovi", Lucka: "Lucce" };
+const otherEmail = () => Object.keys(NAMES).find(em => em !== me);
+const otherDative = () => DATIVE[NAMES[otherEmail()]] || NAMES[otherEmail()];
 const nameOf = em => NAMES[em] || (em || "").split("@")[0];
 
 // ---------- je byt ještě v nabídce? ----------
@@ -368,7 +383,7 @@ function addedText(l){
 }
 // „Nové“: byty přidané za posledních `age` dní, které jsem ještě nehodnotil. 0 = vypnuto, platí záložky.
 let age = 0;
-const inView = l => (age ? TABS.unrated : TABS[tab])(l);
+const inView = l => (age ? TABS.unrated : TABS[tab] || TABS.all)(l);
 document.addEventListener("click", e => {
   const b = e.target.closest("#age button"); if (!b) return;
   age = +b.dataset.age; photo = 0;
@@ -418,6 +433,62 @@ async function pollChecked(){
   if (added.data?.[0]) moreNew = new Date(added.data[0].first_seen).getTime() > newestAdded;
   showChecked();
 }
+// ---------- co se dnes a včera zalíbilo tomu druhému ----------
+// updated_at u hlasu = kdy byl dán (poznámka ho nemění, viz saveReaction)
+const dayStart = back => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - back); return d.getTime(); };
+const likedAt = (l, em) => { const r = reactions[l.id]?.[em]; return r?.vote === 1 ? new Date(r.updated_at).getTime() || 0 : 0; };
+const matchedAt = l => { const a = likedAt(l, me), b = likedAt(l, otherEmail()); return a && b ? Math.max(a, b) : 0; };
+// dva výběry, které se otevírají z řádku nad seznamem; ukazují přesně napočítané byty bez ohledu na Filtry
+const PICKS = { fresh: l => likedAt(l, otherEmail()), matched: matchedAt };
+const flats = n => n === 1 ? "1 byt" : n < 5 ? `${n} byty` : `${n} bytů`;
+function showLikes(){
+  const el = $("#likes"); el.hidden = view !== "list" || !otherEmail();
+  if (el.hidden) return;
+  const today = dayStart(0), since = dayStart(1);
+  const t = listings.map(PICKS.fresh).filter(x => x >= since), n = t.filter(x => x >= today).length, y = t.length - n;
+  const m = listings.filter(l => matchedAt(l) >= since).length;
+  const text = (n ? `💛 ${otherDative()} se dnes ${n === 1 ? "zalíbil" : n < 5 ? "zalíbily" : "zalíbilo"} ${flats(n)}`
+    : `💛 ${otherDative()} se dnes zatím nic nezalíbilo`) + (y ? `, včera ${n ? y : flats(y)}` : "");
+  const on = k => !age && tab === k ? "on" : "";
+  el.innerHTML = (t.length ? `<button data-pick="fresh" class="${on("fresh")}">${text}</button>` : `<span>${text}</span>`)
+    + (m ? `<button data-pick="matched" class="match ${on("matched")}">💚 ${m === 1 ? "1 nová shoda" : m < 5 ? `${m} nové shody` : `${m} nových shod`}</button>` : "");
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("#likes button"); if (!b) return;
+  // druhé ťuknutí vrátí záložku, ze které jsem přišel
+  tab = !age && tab === b.dataset.pick ? savedTab() : b.dataset.pick;
+  age = 0; render();
+});
+// hlasy toho druhého, které přibyly od načtení stránky
+async function syncPartner(){
+  const em = otherEmail(); if (!em || !listings.length) return;
+  const last = Math.max(0, ...Object.values(reactions).map(r => new Date(r[em]?.updated_at).getTime() || 0));
+  const { data } = await sb.from("reactions").select("*").eq("user_email", em)
+    .gte("updated_at", new Date(Math.max(0, last - 600e3)).toISOString()).order("updated_at", { ascending:false }).limit(500);
+  let changed = false;
+  (data || []).forEach(r => {
+    const mine = (reactions[r.listing_id] ||= {}), before = mine[em];
+    mine[em] = r;
+    if (before?.vote === r.vote) return;
+    changed = true;
+    const el = document.getElementById("c-" + r.listing_id)?.querySelector(".partner");
+    if (el) el.innerHTML = partnerHtml(r.listing_id);   // jen hlas, ať nezmizí rozepsaná poznámka
+  });
+  if (changed) updateTabCounts();
+  showLikes();   // i beze změny: po půlnoci je z „dnes“ „včera“
+}
+const pollPartner = () => { if (!document.hidden) syncPartner().catch(() => {}); };
+setInterval(pollPartner, 60e3);
+document.addEventListener("visibilitychange", pollPartner);
+// po mém 👍: líbí se byt i tomu druhému?
+async function cheerMatch(id){
+  await syncPartner().catch(() => {});
+  const r = reactions[id] || {};
+  if (r[me]?.vote !== 1 || r[otherEmail()]?.vote !== 1) return;
+  const undoable = !$("#toast").hidden && undoLeave?.id === id;
+  showToast(`💚 Shoda! Líbí se i ${otherDative()}`, undoable, true);
+}
+
 setInterval(pollChecked, 60e3);
 document.addEventListener("visibilitychange", pollChecked);
 document.addEventListener("click", e => { if (e.target.closest("#checked button")) load(); });
@@ -553,9 +624,7 @@ async function init(){
   if (!session){ $("#login").style.display="block"; return; }
   me = session.user.email;
   // záložka „Líbí se Lucce“ / „Líbí se Sebovi“ podle toho, kdo je přihlášený
-  const DATIVE = { Sebastian: "Sebovi", Lucka: "Lucce" };
-  const other = Object.keys(NAMES).find(em => em !== me);
-  if (other) $("#partnerTab").textContent = `💛 Líbí se ${DATIVE[NAMES[other]] || NAMES[other]}`;
+  if (otherEmail()) $("#partnerTab").textContent = `💛 Líbí se ${otherDative()}`;
   $("#app").style.display="block";
   $("#maxTotal").value = MAX_TOTAL; $("#minArea").value = MIN_AREA;
   $("#srcChips").innerHTML = Object.entries(SOURCE_LABEL).map(([k,v]) =>
@@ -656,8 +725,8 @@ const TABS = {
   unrated: l => ![1, -1].includes(reactions[l.id]?.[me]?.vote),
   rejected: l => votesOf(l).includes(-1),
 };
-let tab = localStorage.getItem("jdb-tab") || "all";
-if (!TABS[tab]) tab = "all";
+const savedTab = () => { const t = localStorage.getItem("jdb-tab"); return TABS[t] ? t : "all"; };
+let tab = savedTab();
 document.addEventListener("click", e => {
   const b = e.target.closest("#tabs button"); if (!b) return;
   tab = b.dataset.tab; age = 0; localStorage.setItem("jdb-tab", tab); render();
@@ -676,6 +745,8 @@ function filtered(){
     ppm: (a,b)=> ppm(a)-ppm(b)
   };
   updateTabCounts();
+  const pick = !age && PICKS[tab];
+  if (pick) return listings.filter(l => pick(l) >= dayStart(1)).sort((a, b) => pick(b) - pick(a));
   return filteredBase(f).filter(inView).sort(sorters[f.sort]);
 }
 // čísla u záložek podle hlasů (volá se i hned po každém 👍/👎)
@@ -740,6 +811,10 @@ function commTag(l){
   if (l.commission==="s provizí") return `<span class="tag r">🔴 provize${l.commission_amount?" "+fmt(l.commission_amount)+" Kč":""}</span>`;
   return `<span class="tag a">🟡 provize nejasná</span>`;
 }
+function partnerHtml(id){
+  const others = Object.values(reactions[id] || {}).filter(x => x.user_email !== me);
+  return others.length ? others.map(o => `<b>${o.vote===1?"👍":o.vote===-1?"👎":"…"}</b>${esc(nameOf(o.user_email))}`).join("") : `<b>…</b>${esc(Object.values(NAMES).find(n => n !== nameOf(me)) || "")}`;
+}
 function card(l){
   const r = reactions[l.id] || {}, mine = r[me] || {};
   const others = Object.values(r).filter(x => x.user_email !== me);
@@ -769,7 +844,7 @@ function card(l){
       </div>
       <div class="votes">
         <button class="vote down ${mine.vote===-1?"on":""}" data-vote="-1" data-id="${esc(l.id)}" title="Nechci">👎</button>
-        <div class="partner">${others.length ? others.map(o => `<b>${o.vote===1?"👍":o.vote===-1?"👎":"…"}</b>${esc(nameOf(o.user_email))}`).join("") : `<b>…</b>${esc(Object.values(NAMES).find(n => n !== nameOf(me)) || "")}`}</div>
+        <div class="partner">${partnerHtml(l.id)}</div>
         <button class="vote up ${mine.vote===1?"on":""}" data-vote="1" data-id="${esc(l.id)}" title="Chci">👍</button>
       </div>
       ${notesOthers}
@@ -795,7 +870,7 @@ function render(){
   const items = filtered();
   current = items; shown = 0;
   $("#count").textContent = `${items.length} bytů`;
-  updateGoneBtn(); updateAgeInfo(items.length);
+  updateGoneBtn(); updateAgeInfo(items.length); showLikes();
   $("#list").innerHTML = items.length ? ""
     : `<div class="empty"><b>Zatím nic</b>${listings.length ? (age ? "Všechno nové už máš ohodnocené, nebo to schovávají Filtry." : "Žádný byt neodpovídá filtrům.") : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
   more();
@@ -806,7 +881,7 @@ function render(){
 // tlačítko nad seznamem: stažené byty jsou schované, ukážou se jen na přání
 function updateGoneBtn(){
   const n = filteredBase({ ...getFilters(), gone: true }).filter(l => inView(l) && !available(l)).length;
-  const b = $("#goneBtn"); b.hidden = view !== "list" || !n;
+  const b = $("#goneBtn"); b.hidden = view !== "list" || !n || (!age && !!PICKS[tab]);
   b.textContent = $("#fGone").checked ? "Schovat byty, které už nejsou v nabídce" : `Ukázat i byty, které už nejsou v nabídce (${n})`;
 }
 $("#goneBtn").onclick = () => { $("#fGone").checked = !$("#fGone").checked; render(); };
@@ -978,6 +1053,7 @@ async function swipeVote(v){
   swHistory.push(l.id); photo = 0;
   await saveReaction(l.id, { vote: v });
   setTimeout(drawDeck, 220);
+  if (v === 1) cheerMatch(l.id);
 }
 $("#swYes").onclick = () => swipeVote(1);
 $("#swNo").onclick = () => swipeVote(-1);
@@ -986,6 +1062,14 @@ $("#swOpen").onclick = () => { const l = deck[0]; if (!l) return; setView("list"
 
 // ---------- ohodnocený byt zmizí z Nových ----------
 let toastTimer = null, undoLeave = null;
+function showToast(text, undo, match = false){
+  $("#toast span").textContent = text;
+  $("#toastUndo").hidden = !undo;
+  $("#toast").classList.toggle("match", match);
+  $("#toast").classList.toggle("mid", match && view === "swipe");
+  $("#toast").hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("#toast").hidden = true; }, 6000);
+}
 function leaveNew(l){
   const el = document.getElementById("c-" + l.id), at = current.indexOf(l), vote = reactions[l.id][me].vote;
   current.splice(at, 1); shown--;
@@ -997,9 +1081,8 @@ function leaveNew(l){
     current.splice(at, 0, l); shown++;
     next.insertAdjacentHTML("beforebegin", card(l)); watchPics(); countLeft();
   };
-  $("#toast span").textContent = vote === 1 ? "👍 Uloženo, najdeš ho v Líbí se mně" : "👎 Pryč z nových";
-  $("#toast").hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("#toast").hidden = true; }, 6000);
+  undoLeave.id = l.id;
+  showToast(vote === 1 ? "👍 Uloženo, najdeš ho v Líbí se mně" : "👎 Pryč z nových", true);
   countLeft();
   if (!el) return;
   el.classList.add("leave");
@@ -1024,6 +1107,7 @@ document.addEventListener("click", async e => {
     const l = listings.find(x => x.id === id);
     if (age && view === "list" && l && current.includes(l) && !TABS.unrated(l)) leaveNew(l);
     else refreshCard(id);
+    if (vote === 1) cheerMatch(id);
   }
 });
 document.addEventListener("focusout", async e => {
@@ -1033,12 +1117,13 @@ document.addEventListener("focusout", async e => {
   await saveReaction(id, { note: t.value });
 });
 async function saveReaction(id, patch){
-  const cur = reactions[id]?.[me] || { listing_id:id, user_email:me, vote:null, note:null };
-  const row = { ...cur, ...patch, listing_id:id, user_email:me, updated_at:new Date().toISOString() };
+  // posílá se jen to, co se změnilo: rychlý hlas tak nepřepíše poznámku a poznámka nezmění čas hlasu
+  const row = { ...patch, listing_id:id, user_email:me };
+  if ("vote" in patch) row.updated_at = new Date().toISOString();
   const { error } = await sb.from("reactions").upsert(row);
   if (error) { alert("Neuložilo se: "+error.message); return; }
-  (reactions[id] ||= {})[me] = row;
-  updateTabCounts();
+  (reactions[id] ||= {})[me] = { vote:null, note:null, ...reactions[id][me], ...row };
+  updateTabCounts(); showLikes();
 }
 document.querySelectorAll("#filters input, #sort").forEach(i => i.addEventListener("change", render));
 document.querySelectorAll("input[type=range]").forEach(i => i.addEventListener("input", updateSliders));
