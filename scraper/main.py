@@ -36,6 +36,8 @@ MAX_URGENT_PHOTOS = 60   # nejvýš tolik bytů s vyměněnými fotkami najednou
 NEWEST_EVERY = 300   # po kolika sekundách se kontrolují nejnovější inzeráty
 NEWEST_CHECKS = 3    # kolikrát za jeden běh (běh se spouští po 15 minutách)
 RECALC_PER_RUN = 70   # kolik starších záznamů na portál a běh se přepočítá po změně pravidel
+MIN_DROP = 500       # menší změna ceny není sleva, ale drobný rozdíl
+MAX_DROP = 0.4       # větší pokles než 40 % je skoro jistě chyba v zadání
 MAX_DETAILS_PER_RUN = 120   # ať první běh netrvá věčnost; zbytek dožene další běh
 
 RECIPIENTS = []
@@ -58,11 +60,11 @@ def sb(method, path, **kw):
 
 
 def existing_rows(source):
-    """Uložené byty portálu: id → {rent, portal_rent}. portal_rent je vyplněný jen tam,
+    """Uložené byty portálu: id → {rent, portal_rent, rent_note}. portal_rent je vyplněný jen tam,
     kde portál uvádí jiný nájem než text inzerátu a platí ten z textu."""
     out, offset = {}, 0
     while True:
-        rows = sb("GET", "listings?select=id,rent,portal_rent:params->>portal_rent"
+        rows = sb("GET", "listings?select=id,rent,portal_rent:params->>portal_rent,rent_note:params->>rent_note"
                          f"&source=eq.{source}&order=id&limit=1000&offset={offset}")
         out.update((r["id"], r) for r in rows)
         if len(rows) < 1000:
@@ -77,6 +79,67 @@ def seen_rent(old, price):
     if was == price:
         return old.get("rent"), False
     return (old.get("rent") if price < MIN_RENT else price), True
+
+
+def portal_price(old):
+    """Poslední cena, kterou uváděl sám portál. None, když cenu neuváděl a nájem máme jen z textu."""
+    if old.get("portal_rent"):
+        return int(old["portal_rent"])
+    note = old.get("rent_note") or ""
+    if note and not note.startswith(("zlevněno na portálu", "stejnou cenu má")):
+        return None
+    return old.get("rent")
+
+
+def log_price(row, was, price, now):
+    """Zapíše do params změnu ceny na portálu → nové params.
+
+    prices = ceny portálu, jak šly za sebou; before = co jsme o bytu věděli, než začal zlevňovat.
+    Klíč drop (sleva pro web) se maže, znovu ho určí až check_drop() podle čerstvě načteného inzerátu.
+    """
+    params = dict(row.get("params") or {})
+    params.pop("drop", None)
+    if not was or was < MIN_RENT or price < MIN_RENT:   # nesmyslná nebo neznámá cena není s čím srovnat
+        params.pop("prices", None)
+        params.pop("before", None)
+        return params
+    prices = params.get("prices") or []
+    if not prices or prices[-1][1] != was:
+        prices = [[None, was]]
+    falling = len(prices) > 1 and prices[-1][1] < prices[-2][1]
+    if not (falling and price < was and params.get("before")):
+        params["before"] = {k: row.get(k) for k in ("rent", "fees", "fees_status")}
+    params["prices"] = (prices + [[now, price]])[-20:]
+    return params
+
+
+def check_drop(params, l):
+    """Skutečná sleva → {from, by, at}, jinak None.
+
+    Počítá se jen z cen, které uváděl portál, takže oprava našeho čtení slevu nevyrobí. Sleva to není ani tehdy,
+    když se nájem reálně nezměnil, když se o stejnou částku zvedly poplatky, nebo když se cena jen vrátila po zdražení.
+    """
+    prices, before = [p for _, p in params["prices"]], params["before"]
+    i = len(prices) - 1
+    while i and prices[i - 1] > prices[i]:
+        i -= 1
+    start = min(prices[:i + 1])
+    if not before.get("rent") or not l.get("rent"):
+        return None
+    if l["fees_status"] == "neuvedeno" and before.get("fees_status") != "neuvedeno":
+        return None   # poplatky z inzerátu zmizely, možná jen přestaly být v ceně
+    by = min(start - prices[-1], before["rent"] - l["rent"]) - max(0, (l.get("fees") or 0) - (before.get("fees") or 0))
+    if not MIN_DROP <= by <= start * MAX_DROP:
+        return None
+    return {"from": before["rent"], "by": by, "at": params["prices"][-1][0]}
+
+
+def rows_by_id(ids, cols):
+    out = {}
+    for i in range(0, len(ids), 80):
+        part = ",".join(f'"{x}"' for x in ids[i:i + 80])
+        out.update((r["id"], r) for r in sb("GET", f"listings?select=id,{cols}&id=in.({quote(part)})"))
+    return out
 
 
 def active_rows():
@@ -225,7 +288,9 @@ def is_roommate(l, detail):
     return bool(ROOMMATE_DESC_RE.search((l.get("description") or "")[:400]))
 
 
-def build_listing(src, sid, basic, detail, pool=()):
+def build_listing(src, sid, basic, detail, pool=(), saved=None):
+    """saved = dosavadní params známého inzerátu, ať se při novém načtení neztratí historie ceny."""
+    saved = saved or {}
     l = src.parse_listing(sid, basic, detail)
     if l.get("area_m2") and l["area_m2"] < MIN_AREA:
         return None
@@ -239,7 +304,8 @@ def build_listing(src, sid, basic, detail, pool=()):
     structured = l.pop("_structured")
     is_private = l.pop("_is_private")
     portal = l["rent"]
-    l["rent"], note = read_rent(texts, portal, structured.get("old_rent"), structured.get("fees"))
+    l["rent"], note = read_rent(
+        texts, portal, [structured.get("old_rent"), *(p for _, p in (saved.get("prices") or [])[:-1])], structured.get("fees"))
     # stejný byt na důležitějším portálu má cenu shodnou s tímhle portálem → text je nejspíš zastaralý (sleva)
     if note and portal and portal >= MIN_RENT and l["rent"] != portal and any(
             _rank(o) < _rank(l) and o.get("rent") and abs(o["rent"] - portal) <= portal * 0.01
@@ -252,6 +318,12 @@ def build_listing(src, sid, basic, detail, pool=()):
             l["params"]["portal_rent"] = portal
         print(f"  ~ {src.NAME}:{sid} nájem podle portálu {portal}, podle textu {l['rent']}: {note[:90]}")
     l.update(extract(texts, l["rent"], structured, is_private))
+    if saved.get("prices"):
+        l["params"].update(prices=saved["prices"], before=saved["before"])
+        # jednou určená sleva se při přepočtu pravidel už nemění
+        l["params"]["drop"] = saved["drop"] if "drop" in saved else check_drop(saved, l)
+        if l["params"]["drop"] and "drop" not in saved:
+            print(f"  ↓ {src.NAME}:{sid} zlevněno o {l['params']['drop']['by']} Kč, nájem {l['rent']}")
     l["fingerprint"] = fingerprint(l)
     # detail se nenačetl → verze 0, ať se příště zkusí znovu
     l["parser_version"] = PARSER_VERSION if detail else 0
@@ -328,12 +400,20 @@ def recalc(src, basics, pool, first=(), limit=1000, stale=True, fixed=False):
                + (f"&or=(parser_version.lt.{PARSER_VERSION},params->>portal_rent.not.is.null)" if fixed
                   else f"&parser_version=lt.{PARSER_VERSION}") + "&order=rent.asc.nullsfirst&limit=1000")
     todo = [sid for sid in dict.fromkeys([*first, *(r["source_id"] for r in old)]) if sid in basics][:limit]
+    saved = rows_by_id([f"{name}:{sid}" for sid in todo], "params")
+    changed = set(first)
     done, redo = 0, []
     for i, sid in enumerate(todo, 1):
         detail = src.fetch_detail(sid, basics[sid])
-        l = build_listing(src, sid, basics[sid], detail, pool) if detail else None   # nenačtený detail nesmí smazat, co už víme
+        l = build_listing(src, sid, basics[sid], detail, pool,
+                          (saved.get(f"{name}:{sid}") or {}).get("params")) if detail else None   # nenačtený detail nesmí smazat, co už víme
         if l:
             l["dup_of"] = find_duplicate(l, pool)
+            for o in pool:   # další portály v tomhle běhu už srovnávat s novou cenou
+                if o["id"] == l["id"]:
+                    o.update(rent=l["rent"], dup_of=l["dup_of"])
+            if sid in changed and not l["dup_of"]:
+                adopt_duplicates(l, pool)   # stejný byt jinde zlevnil dřív a mezitím dostal vlastní kartu
             redo.append(l)
         if redo and (len(redo) == 25 or i == len(todo)):   # ukládat průběžně
             upsert(redo)
@@ -382,7 +462,7 @@ def run_source(src, pool, liked=frozenset(), newest=False):
     first_run = len(known) == 0 or len(all_new) > 40
 
     # 1) už známé inzeráty – jen obnovit cenu a čas „naposledy viděn“
-    seen_rows, changed = [], []
+    seen_rows, changed, moves = [], [], {}
     for sid, b in basics.items():
         lid = f"{name}:{sid}"
         price = src.row_price(b)
@@ -391,8 +471,13 @@ def run_source(src, pool, liked=frozenset(), newest=False):
             rent, moved = seen_rent(known[lid], int(price)) if price else (known[lid].get("rent"), False)
             if moved:
                 changed.append(sid)
+                moves[lid] = (portal_price(known[lid]), int(price), rent)
             seen_rows.append({"id": lid, "source": name, "source_id": sid,
                               "last_seen": now, "active": True, "rent": rent})
+    if moves:   # verze 0 = když se inzerát teď nepodaří načíst, zkusí to další běh
+        old = rows_by_id(list(moves), "source_id,rent,fees,fees_status,params")
+        upsert([{"id": lid, "source": name, "source_id": o["source_id"], "rent": moves[lid][2], "parser_version": 0,
+                 "params": log_price(o, moves[lid][0], moves[lid][1], now)} for lid, o in old.items()])
     if seen_rows:
         upsert(seen_rows)
 
