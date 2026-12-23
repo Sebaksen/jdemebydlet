@@ -9,6 +9,10 @@ on:
         description: "Jen poslat testovací WhatsApp zprávu (scraper se nespustí)"
         type: boolean
         default: false
+      recalc:
+        description: "Přepočítat všechny uložené byty najednou (po změně pravidel)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ inputs.test_message == true && 'test' || 'scraper' }}
@@ -30,6 +34,7 @@ jobs:
         if: ${{ inputs.test_message != true }}
         run: python scraper/main.py
         env:
+          RECALC_ALL: ${{ inputs.recalc }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           CALLMEBOT_1_PHONE: ${{ secrets.CALLMEBOT_1_PHONE }}
