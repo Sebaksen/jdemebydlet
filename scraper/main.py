@@ -225,7 +225,7 @@ def is_roommate(l, detail):
     return bool(ROOMMATE_DESC_RE.search((l.get("description") or "")[:400]))
 
 
-def build_listing(src, sid, basic, detail):
+def build_listing(src, sid, basic, detail, pool=()):
     l = src.parse_listing(sid, basic, detail)
     if l.get("area_m2") and l["area_m2"] < MIN_AREA:
         return None
@@ -239,7 +239,12 @@ def build_listing(src, sid, basic, detail):
     structured = l.pop("_structured")
     is_private = l.pop("_is_private")
     portal = l["rent"]
-    l["rent"], note = read_rent(texts, portal, structured.get("old_rent"))
+    l["rent"], note = read_rent(texts, portal, structured.get("old_rent"), structured.get("fees"))
+    # stejný byt na důležitějším portálu má cenu shodnou s tímhle portálem → text je nejspíš zastaralý (sleva)
+    if note and portal and portal >= MIN_RENT and l["rent"] != portal and any(
+            _rank(o) < _rank(l) and o.get("rent") and abs(o["rent"] - portal) <= portal * 0.01
+            and same_flat(o, {**l, "rent": portal}) for o in pool):
+        l["rent"], note = portal, f"stejnou cenu má i další portál, v textu zůstala jiná: {note}"
     l["params"] = dict(l.get("params") or {})
     if note:   # nájem z portálu nesedí → uložit, co portál uvádí a z jaké věty je správná částka
         l["params"]["rent_note"] = note
@@ -326,7 +331,7 @@ def recalc(src, basics, pool, first=(), limit=1000, stale=True, fixed=False):
     done, redo = 0, []
     for i, sid in enumerate(todo, 1):
         detail = src.fetch_detail(sid, basics[sid])
-        l = build_listing(src, sid, basics[sid], detail) if detail else None   # nenačtený detail nesmí smazat, co už víme
+        l = build_listing(src, sid, basics[sid], detail, pool) if detail else None   # nenačtený detail nesmí smazat, co už víme
         if l:
             l["dup_of"] = find_duplicate(l, pool)
             redo.append(l)
@@ -397,7 +402,7 @@ def run_source(src, pool, liked=frozenset(), newest=False):
     new_rows, to_notify = [], []
     for sid in new_ids:
         detail = src.fetch_detail(sid, basics[sid])
-        l = build_listing(src, sid, basics[sid], detail)
+        l = build_listing(src, sid, basics[sid], detail, pool)
         if l is None:
             continue
         l["first_seen"] = now
