@@ -65,7 +65,7 @@ def row_price(row):
         return None
 
 
-def fetch_list(max_rent: int, min_area: int = 0):
+def fetch_list(max_rent: int, min_area: int = 0, newest: bool = False):
     found, complete = {}, True
     for region in PRAHA_OSM:
         offset, total = 0, None
@@ -96,6 +96,9 @@ def fetch_list(max_rent: int, min_area: int = 0):
                     continue
                 found[sid] = row
             offset += len(rows)
+            if newest:   # řazeno od nejnovějších → rychlé kontrole stačí první stránka
+                complete = False
+                break
             if not rows or (total is not None and offset >= total) or len(rows) < LIMIT:
                 break
             time.sleep(DELAY)

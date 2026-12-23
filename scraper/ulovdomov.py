@@ -25,6 +25,7 @@ DISP_ID = {5: "2+1", 6: "3+kk", 7: "3+1"}   # dispositionId (záloha, ověří s
 PRAHA_BOUNDS = {"northEast": {"lat": 50.1774, "lng": 14.7068}, "southWest": {"lat": 49.9419, "lng": 14.2244}}
 PER_PAGE = 20
 MAX_PAGES = 120
+NEWEST_PAGES = 2   # rychlá kontrola (řazeno od nejnovějších)
 DELAY = 1.0
 _debug = {"row": False, "detail": False}
 
@@ -115,12 +116,12 @@ def row_area(row):
     return a
 
 
-def fetch_list(max_rent: int, min_area: int = 0):
+def fetch_list(max_rent: int, min_area: int = 0, newest: bool = False):
     base = [{"name": "offerType", "value": "rent"}, {"name": "propertyType", "value": "flat"}]
     with_disp = base + [{"name": "disposition", "value": list(DISP)}]
     found, complete = {}, True
     body = {"bounds": PRAHA_BOUNDS, "parameters": with_disp, "isComfort": False}
-    for page in range(1, MAX_PAGES + 1):
+    for page in range(1, (NEWEST_PAGES if newest else MAX_PAGES) + 1):
         data = _post(page, body)
         if data is None and page == 1 and body["parameters"] is with_disp:
             print("  UlovDomov nebere filtr dispozice – filtruju až u sebe")
@@ -155,7 +156,7 @@ def fetch_list(max_rent: int, min_area: int = 0):
         if len(rows) < PER_PAGE:
             break
         time.sleep(DELAY)
-    return found, complete
+    return found, complete and not newest
 
 
 def fetch_detail(sid: str, row: dict):

@@ -47,6 +47,9 @@
   .brand em{font-style:normal;color:var(--acc)}
   #home{cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none}
   #home:active{opacity:.6}
+  #checked{margin:-4px 4px 8px;font-size:12px;color:var(--mute)}
+  #checked.late{color:var(--terra)}
+  #checked button{border:0;background:none;padding:0;color:var(--acc);font-weight:600;cursor:pointer}
   .count{font-family:Inter,sans-serif;font-weight:500;font-size:13px;color:var(--mute)}
   .btn{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:8px 14px;cursor:pointer;
        font-weight:500;font-size:14px;transition:background .15s,border-color .15s,transform .1s;white-space:nowrap}
@@ -303,6 +306,7 @@
     </div>
     <div class="swhint" id="swHint">Švihni doprava = chci, doleva = nechci. Ťuknutím na fotku listuješ.</div>
   </div>
+  <p id="checked" hidden></p>
   <p class="sub" id="ageInfo" hidden style="margin:0 4px 12px"></p>
   <button class="btn" id="goneBtn" hidden style="margin-bottom:12px"></button>
   <div id="list"></div>
@@ -371,6 +375,36 @@ function updateAgeInfo(visible){
     n.filters && `${n.filters} schovávají Filtry`, n.gone && `${n.gone} už není v nabídce`].filter(Boolean);
   el.textContent = `Za poslední ${age === 7 ? "týden" : "2 týdny"} přibylo bytů: ${added.length}. Tady vidíš ${visible}` + (why.length ? `, ${why.join(", ")}.` : ".");
 }
+
+// ---------- kdy se naposledy kontrolovaly portály ----------
+// Scraper při každé kontrole zapíše čas k bytům, které zrovna viděl. Nejčerstvější z nich = poslední kontrola.
+const LATE_AFTER = 40 * 60e3;
+let checkedAt = 0, newestAdded = 0, moreNew = false;
+const fitsUs = l => ["2+1", "3+kk", "3+1"].includes(l.disposition) && l.total <= MAX_TOTAL && (l.area_m2||0) >= MIN_AREA;
+function showChecked(){
+  const el = $("#checked"); el.hidden = !checkedAt;
+  if (!checkedAt) return;
+  const d = new Date(checkedAt), midnight = new Date().setHours(0, 0, 0, 0);
+  const when = d.toLocaleString("cs-CZ", { ...(checkedAt < midnight && { day:"numeric", month:"numeric" }), hour:"numeric", minute:"2-digit" });
+  const n = listings.filter(l => fitsUs(l) && addedAt(l) >= midnight).length;
+  const added = n === 0 ? "dnes zatím nic nového" : n === 1 ? "dnes přibyl 1 byt" : n < 5 ? `dnes přibyly ${n} byty` : `dnes přibylo ${n} bytů`;
+  el.className = Date.now() - checkedAt > LATE_AFTER ? "late" : "";
+  el.innerHTML = `Naposledy zkontrolováno ${when} · ` + (moreNew ? `<button>přibylo něco nového, načíst</button>` : added);
+}
+async function pollChecked(){
+  if (document.hidden || !checkedAt) return;
+  const [seen, added] = await Promise.all([
+    sb.from("listings").select("last_seen").order("last_seen", { ascending:false }).limit(1),
+    sb.from("listings").select("first_seen").is("dup_of", null)
+      .in("disposition", ["2+1", "3+kk", "3+1"]).lte("total", MAX_TOTAL).gte("area_m2", MIN_AREA)
+      .order("first_seen", { ascending:false }).limit(1)]);
+  if (seen.data?.[0]) checkedAt = Math.max(checkedAt, seenAt(seen.data[0]));
+  if (added.data?.[0]) moreNew = new Date(added.data[0].first_seen).getTime() > newestAdded;
+  showChecked();
+}
+setInterval(pollChecked, 60e3);
+document.addEventListener("visibilitychange", pollChecked);
+document.addEventListener("click", e => { if (e.target.closest("#checked button")) load(); });
 
 // ---------- fotky ----------
 // Když se fotka nenačte, zkusí se znovu. Když ani pak ne, přeskočí se a ukáže se další.
@@ -550,6 +584,9 @@ async function load(){
   }
   reactions = {};
   rs.forEach(r => { (reactions[r.listing_id] ||= {})[r.user_email] = r; });
+  checkedAt = Math.max(0, ...Object.values(newestSeen)); moreNew = false;
+  newestAdded = Math.max(0, ...all.filter(l => !l.dup_of && fitsUs(l)).map(l => new Date(l.first_seen).getTime() || 0));
+  showChecked();
   render();
   focusFromHash();
 }

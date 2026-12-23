@@ -13,7 +13,7 @@ CÍL
 Automaticky hlídat nové inzeráty pronájmů, třídit je podle provize RK a mít sdílený dashboard, kde je můžeme s Luckou řadit, hodnotit a komentovat.
 
 ARCHITEKTURA (vše zdarma, žádná denní spotřeba Claude usage)
-- Scraper: Python, běží na GitHub Actions cca každých 15 min (spouští ho cron-job.org)
+- Scraper: Python, běží na GitHub Actions cca každých 15 min, nejnovější inzeráty kontroluje zhruba po 5 min, Reality.cz jednou za hodinu (spouští ho cron-job.org)
 - Zdroje: Sreality, Bezrealitky, UlovDomov, iDNES Reality, Realitymix, Reality.cz (Bazoš ne, Ceskereality.cz blokuje roboty)
 - Detail inzerátu: skript otevře každý nový inzerát a stáhne popis, parametry a typ inzerenta
 - Deduplikace: stejný byt na více portálech = jeden záznam

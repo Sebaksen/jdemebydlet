@@ -26,6 +26,7 @@ HEADERS = {
 DISPOSITIONS = {5: "2+1", 6: "3+kk", 7: "3+1"}
 LIMIT = 100
 MAX_PAGES = 100
+NEWEST_PAGES = 2   # rychlá kontrola: 200 nejnovějších
 DELAY = 1.0  # sekundy mezi požadavky – šetrně
 _debug_printed = {"row": False, "detail": False}
 
@@ -97,8 +98,11 @@ def row_area(row):
     return int(m.group(1)) if m else None
 
 
-def fetch_list(max_rent: int, min_area: int = 0):
-    """Vrátí (dict hash_id -> řádek výpisu, kompletní_sweep: bool). Filtruje Praha, 2+1/3+kk/3+1, nájem ≤ max."""
+def fetch_list(max_rent: int, min_area: int = 0, newest: bool = False):
+    """Vrátí (dict hash_id -> řádek výpisu, kompletní_sweep: bool). Filtruje Praha, 2+1/3+kk/3+1, nájem ≤ max.
+
+    newest=True: jen první stránky od nejnovějších (rychlá kontrola), výsledek nikdy není kompletní.
+    """
     base = {
         "category_main_cb": 1,         # byty
         "category_type_cb": 2,         # pronájem
@@ -107,9 +111,11 @@ def fetch_list(max_rent: int, min_area: int = 0):
     }
     # zkusíme poslat i filtry dispozice a ceny – když je API nezná, ignoruje je nebo vrátí 400
     extra = {"category_sub_cb": "5|6|7", "czk_price_summary_order2": f"0|{max_rent}"}
-    use_extra = True
+    use_extra = not newest
+    if newest:
+        base["sort"] = "-date"
     found, complete, offset, total = {}, True, 0, None
-    for page in range(MAX_PAGES):
+    for page in range(NEWEST_PAGES if newest else MAX_PAGES):
         params = {**base, **(extra if use_extra else {}), "offset": offset}
         data = _get(SEARCH, params, quiet=use_extra and page == 0)
         if data is None and use_extra and page == 0:
@@ -146,7 +152,7 @@ def fetch_list(max_rent: int, min_area: int = 0):
         if (total is not None and offset >= total) or len(rows) < LIMIT or offset + LIMIT > 10000:
             break
         time.sleep(DELAY)
-    return found, complete
+    return found, complete and not newest
 
 
 def fetch_detail(sid: str, row=None):

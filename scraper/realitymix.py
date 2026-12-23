@@ -21,6 +21,7 @@ HEADERS = {
     "Accept-Language": "cs-CZ,cs;q=0.9",
 }
 MAX_PAGES = 40
+NEWEST_PAGES = 2   # rychlá kontrola (portál řadí od nejnovějších)
 DELAY = 1.2
 _debug = {"detail": False}
 
@@ -54,9 +55,9 @@ def row_price(row):
     return row.get("price")
 
 
-def fetch_list(max_rent: int, min_area: int = 0):
+def fetch_list(max_rent: int, min_area: int = 0, newest: bool = False):
     found, complete = {}, True
-    for page in range(1, MAX_PAGES + 1):
+    for page in range(1, (NEWEST_PAGES if newest else MAX_PAGES) + 1):
         params = [("form[nemovitost_typ][]", 4), ("form[inzerat_typ]", 2), ("form[adresa_kraj_id][]", 19),
                   ("form[cena_normalizovana__to]", max_rent)]
         if min_area:
@@ -112,7 +113,7 @@ def fetch_list(max_rent: int, min_area: int = 0):
         if not cards or new == 0:
             break
         time.sleep(DELAY)
-    return found, complete
+    return found, complete and not newest
 
 
 def photos_replaced(row, images):

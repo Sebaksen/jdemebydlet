@@ -2,7 +2,7 @@ name: Hlídač pronájmů
 
 on:
   schedule:
-    - cron: "5,20,35,50 * * * *"   # každých 15 minut
+    - cron: "5,20,35,50 * * * *"   # každých 15 minut; uvnitř běhu se nejnovější kontrolují po 5 minutách
   workflow_dispatch:          # tlačítko „Run workflow“ pro ruční spuštění
     inputs:
       test_message:

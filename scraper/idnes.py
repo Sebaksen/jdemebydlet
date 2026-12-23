@@ -19,6 +19,7 @@ HEADERS = {
     "Accept-Language": "cs-CZ,cs;q=0.9",
 }
 MAX_PAGES = 30
+NEWEST_PAGES = 1   # rychlá kontrola: první stránka od každé dispozice
 DELAY = 1.2
 _debug = {"detail": False}
 
@@ -58,10 +59,10 @@ def row_price(row):
     return row.get("price")
 
 
-def fetch_list(max_rent: int, min_area: int = 0):
+def fetch_list(max_rent: int, min_area: int = 0, newest: bool = False):
     found, complete = {}, True
     for slug, disp in DISPS.items():
-        for page in range(0, MAX_PAGES):
+        for page in range(0, NEWEST_PAGES if newest else MAX_PAGES):
             params = {"s-qc[priceMax]": max_rent}
             if min_area:
                 params["s-qc[usableAreaMin]"] = min_area
@@ -105,7 +106,7 @@ def fetch_list(max_rent: int, min_area: int = 0):
             time.sleep(DELAY)
     # cena přes limit (někdy „cena na vyžádání“ apod.) vyřadit
     found = {k: v for k, v in found.items() if not v.get("price") or v["price"] <= max_rent}
-    return found, complete
+    return found, complete and not newest
 
 
 def fetch_detail(sid: str, row: dict):
