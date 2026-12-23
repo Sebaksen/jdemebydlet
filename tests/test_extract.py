@@ -125,6 +125,9 @@ for name, texts, rent, st, priv, exp in CASES:
         print(f"XX {name}: {errs}\n   {r}")
     else:
         print(f"OK {name}")
+# majitel zlevnil jen v poli s cenou, v popisu zůstala původní částka → platí portál
+assert read_rent(["Nájemné 30 000 Kč"], 25000, 30000)[0] == 25000
+assert read_rent(["Nájemné 29 999 Kč"], 29900) == (29900, "")
 for name, texts, portal, exp in RENTS:
     r = read_rent(texts, portal)
     if r[0] != exp or bool(r[1]) != (portal != exp):

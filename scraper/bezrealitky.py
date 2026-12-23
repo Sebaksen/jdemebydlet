@@ -237,5 +237,5 @@ def parse_listing(sid: str, row: dict, detail: dict | None):
         "seller_name": "",
         "_is_private": True,
         "_texts": [description],
-        "_structured": {"deposit": _num(d.get("deposit")), "fees": fees_struct},
+        "_structured": {"deposit": _num(d.get("deposit")), "fees": fees_struct, "old_rent": _num(d.get("originalPrice"))},
     }

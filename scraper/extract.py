@@ -439,11 +439,12 @@ def rent_claims(texts):
     return out
 
 
-def read_rent(texts, portal):
+def read_rent(texts, portal, old=None):
     """Vrátí (nájem, vysvětlení). Vysvětlení je prázdné, když platí cena z portálu.
 
     Portál občas uvádí nesmysl (33 800 Kč zadaných jako roční nájem → „2 817 Kč/měsíc“), proto se
-    cena porovná s tím, co stojí v textu. Když se nedá zjistit, vrátí None – radši nic než nesmysl.
+    cena porovná s tím, co stojí v textu. `old` je cena před zlevněním, pokud ji portál uvádí –
+    majitel zlevnil jen v poli s cenou a v popisu nechal původní částku, takže platí portál. Když se nedá zjistit, vrátí None – radši nic než nesmysl.
     """
     claims = rent_claims(texts)
     values = [v for v, _ in claims]
@@ -453,6 +454,10 @@ def read_rent(texts, portal):
         v, snip = claims[0]
         if len(set(values)) > 1:      # víc různých nájmů v textu (podle osob, délky…) → věřit portálu
             return portal, ""
+        if abs(v - portal) <= portal * 0.01:      # 29 900 vs. 29 999 není rozpor
+            return portal, ""
+        if old and abs(v - old) <= old * 0.01:
+            return portal, f"zlevněno na portálu, v textu zůstala původní cena: {snip}"
         # text uvádí vyšší nájem, nebo portál ukazuje nájem už s poplatky
         fee = _fees_from_text(clauses("\n".join(t for t in texts if t)), v)[0]
         if portal < v <= portal * 1.6 or (fee and abs(portal - v - fee) <= 300):

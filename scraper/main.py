@@ -239,11 +239,13 @@ def build_listing(src, sid, basic, detail):
     structured = l.pop("_structured")
     is_private = l.pop("_is_private")
     portal = l["rent"]
-    l["rent"], note = read_rent(texts, portal)
+    l["rent"], note = read_rent(texts, portal, structured.get("old_rent"))
     l["params"] = dict(l.get("params") or {})
     if note:   # nájem z portálu nesedí → uložit, co portál uvádí a z jaké věty je správná částka
-        l["params"].update(portal_rent=portal, rent_note=note)
-        print(f"  ~ {src.NAME}:{sid} nájem podle portálu {portal}, podle textu {l['rent']}")
+        l["params"]["rent_note"] = note
+        if l["rent"] != portal:
+            l["params"]["portal_rent"] = portal
+        print(f"  ~ {src.NAME}:{sid} nájem podle portálu {portal}, podle textu {l['rent']}: {note[:90]}")
     l.update(extract(texts, l["rent"], structured, is_private))
     l["fingerprint"] = fingerprint(l)
     # detail se nenačetl → verze 0, ať se příště zkusí znovu
@@ -312,12 +314,14 @@ def refresh_photos(src, basics, known, liked):
           + " ".join(r["source_id"] for r in rows))
 
 
-def recalc(src, basics, pool, first=(), limit=1000, stale=True):
-    """Znovu načte a přepočítá inzeráty `first` a (když stale) záznamy ze starší verze pravidel."""
+def recalc(src, basics, pool, first=(), limit=1000, stale=True, fixed=False):
+    """Znovu načte a přepočítá inzeráty `first` a (když stale) záznamy ze starší verze pravidel.
+    fixed: i ty, kde nájem opravil text (ruční přepočet je ověří znovu)."""
     name = src.NAME
     old = [] if not stale else sb(
         "GET", f"listings?select=source_id&source=eq.{name}&active=eq.true"
-               f"&parser_version=lt.{PARSER_VERSION}&order=rent.asc.nullsfirst&limit=1000")
+               + (f"&or=(parser_version.lt.{PARSER_VERSION},params->>portal_rent.not.is.null)" if fixed
+                  else f"&parser_version=lt.{PARSER_VERSION}") + "&order=rent.asc.nullsfirst&limit=1000")
     todo = [sid for sid in dict.fromkeys([*first, *(r["source_id"] for r in old)]) if sid in basics][:limit]
     done, redo = 0, []
     for i, sid in enumerate(todo, 1):
@@ -340,7 +344,7 @@ def recalc_all():
 
     def one(src):
         try:
-            recalc(src, src.fetch_list(MAX_TOTAL, MIN_AREA)[0], pool)
+            recalc(src, src.fetch_list(MAX_TOTAL, MIN_AREA)[0], pool, fixed=True)
         except Exception as e:
             print(f"!! [{src.NAME}] přepočet selhal: {e!r}")
             return 1
