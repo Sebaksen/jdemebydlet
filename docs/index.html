@@ -105,6 +105,7 @@
   .badge .price small{font-family:Inter,sans-serif;font-size:12px;font-weight:500;color:var(--mute)}
   .commb{position:absolute;right:12px;top:12px}
   .goneb{position:absolute;left:12px;top:12px;background:var(--ink);color:#fff;font-weight:600;font-size:13px;padding:6px 12px;border-radius:999px}
+  .newb{position:absolute;left:12px;top:12px;background:var(--terra);color:#fff;font-weight:600;font-size:13px;padding:6px 12px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
   .npics{position:absolute;right:12px;bottom:12px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;padding:3px 8px;border-radius:99px}
   .body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px}
   .title{font-weight:600;font-size:16px}
@@ -118,6 +119,9 @@
   .seg{display:flex;background:#f0ebe2;border-radius:12px;padding:3px;gap:2px;overflow-x:auto}
   .seg button{flex:1;border:0;background:transparent;border-radius:9px;padding:7px 6px;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;color:#4a4f4c}
   .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  .age{flex:1 1 0;min-width:0;max-width:340px;background:#e9e2d6;border-radius:999px;scrollbar-width:none}
+  .age button{flex:1 0 auto;font-size:13.5px;padding:7px 5px;border-radius:999px}
+  .age button i{font-style:normal;opacity:.6;margin-left:3px;font-size:12px}
   /* velká tlačítka jako Tinder */
   .votes{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 4px}
   .vote{width:62px;height:62px;border-radius:50%;border:2px solid var(--line);background:#fff;font-size:28px;cursor:pointer;
@@ -187,6 +191,7 @@
     header{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg)}
     .card{transition:none}
     .brand{font-size:19px}
+    #sort{font-size:13px;padding:8px 24px 8px 12px;background-position:right 10px center}
     #list{grid-template-columns:1fr;gap:14px}
     main{padding:12px 10px 60px}
     #filters.open{grid-template-columns:1fr}
@@ -216,6 +221,7 @@
       <button data-view="map">🗺️</button>
     </div>
     <button class="btn" id="filterBtn">Filtry</button>
+    <button class="btn icon" id="refresh" title="Obnovit">↻</button>
   </div>
   <div class="row" style="margin-top:10px">
     <select id="sort">
@@ -226,8 +232,11 @@
       <option value="disp">Dispozice</option>
       <option value="ppm">Kč/m² ↑</option>
     </select>
-    <span class="grow"></span>
-    <button class="btn icon" id="refresh" title="Obnovit">↻</button>
+    <div class="seg age" id="age" role="group" aria-label="Kdy byt přibyl">
+      <button data-age="0">Vše</button>
+      <button data-age="7" title="Přibyly za poslední týden">Týden<i></i></button>
+      <button data-age="14" title="Přibyly za poslední 2 týdny">2 týdny<i></i></button>
+    </div>
   </div>
   <div class="tabs" id="tabs">
     <button data-tab="all">Všechny<i></i></button>
@@ -322,6 +331,23 @@ function seenText(l){
   const d = new Date(Math.max(...[l, ...(dupsOf[l.id] || [])].map(seenAt)));
   return +d ? d.toLocaleString("cs-CZ", { day:"numeric", month:"numeric", hour:"numeric", minute:"2-digit" }) : "?";
 }
+
+// ---------- kdy byt přibyl ----------
+// Počítá se od chvíle, kdy jsme ho poprvé našli na kterémkoli portálu – stejný byt znovu jinde není nový.
+const DAY = 24 * 3600e3, NEW_DAYS = 7;
+const addedAt = l => Math.min(...[l, ...(dupsOf[l.id] || [])].map(x => new Date(x.first_seen).getTime() || 0));
+const addedWithin = (l, days) => !days || Date.now() - addedAt(l) <= days * DAY;
+function addedText(l){
+  const t = addedAt(l); if (!t) return "";
+  const midnight = d => new Date(d).setHours(0, 0, 0, 0);
+  const n = Math.round((midnight(Date.now()) - midnight(t)) / DAY);
+  return n <= 0 ? "dnes" : n === 1 ? "včera" : n <= 14 ? `před ${n} dny` : new Date(t).toLocaleDateString("cs-CZ");
+}
+let age = 0;   // 0 = všechny, jinak jen byty přidané za posledních tolik dní
+document.addEventListener("click", e => {
+  const b = e.target.closest("#age button"); if (!b) return;
+  age = +b.dataset.age; photo = 0; render();
+});
 
 // ---------- fotky ----------
 // Když se fotka nenačte, zkusí se znovu. Když ani pak ne, přeskočí se a ukáže se další.
@@ -513,7 +539,7 @@ function getFilters(){
     maxTotal: Math.min(+$("#maxTotal").value || MAX_TOTAL, MAX_TOTAL),
     minArea: Math.max(+$("#minArea").value || MIN_AREA, MIN_AREA),
     balcony: $("#fBalcony").checked, furn: $("#fFurn").checked, unknown: $("#fUnknown").checked,
-    hidden: $("#fHidden").checked, gone: $("#fGone").checked, sort: $("#sort").value
+    hidden: $("#fHidden").checked, gone: $("#fGone").checked, age, sort: $("#sort").value
   };
 }
 function restoreFilters(s){
@@ -523,6 +549,7 @@ function restoreFilters(s){
   if (s.maxTotal) $("#maxTotal").value = Math.min(s.maxTotal, MAX_TOTAL);
   if (s.minArea) $("#minArea").value = Math.max(s.minArea, MIN_AREA);
   ["balcony:fBalcony","furn:fFurn","unknown:fUnknown","hidden:fHidden"].forEach(p=>{const[k,id]=p.split(":"); if(k in s) $("#"+id).checked=s[k];});
+  if ([7, 14].includes(s.age)) age = s.age;
   if (s.sort) $("#sort").value = s.sort;
 }
 
@@ -538,7 +565,7 @@ $("#resetF").onclick = () => {
   localStorage.removeItem("jdb-filters");
   document.querySelectorAll("input[name=comm], input[name=disp], input[name=src]").forEach(i => i.checked = true);
   $("#fBalcony").checked = $("#fFurn").checked = $("#fGone").checked = false;
-  $("#fUnknown").checked = true;
+  $("#fUnknown").checked = true; age = 0;
   $("#maxTotal").value = MAX_TOTAL; $("#minArea").value = MIN_AREA;
   updateSliders(); render();
 };
@@ -565,7 +592,7 @@ function filtered(){
   localStorage.setItem("jdb-filters", JSON.stringify({...f, knownSrc: Object.keys(SOURCE_LABEL)}));
   const ppm = l => l.area_m2 ? l.total/l.area_m2 : 1e9;
   const sorters = {
-    new: (a,b)=> new Date(b.first_seen)-new Date(a.first_seen),
+    new: (a,b)=> addedAt(b)-addedAt(a),
     total: (a,b)=> a.total-b.total, rent: (a,b)=> a.rent-b.rent,
     area: (a,b)=> (b.area_m2||0)-(a.area_m2||0),
     disp: (a,b)=> (a.disposition||"").localeCompare(b.disposition||"") || a.total-b.total,
@@ -582,6 +609,13 @@ function updateTabCounts(base = filteredBase()){
     b.classList.toggle("on", b.dataset.tab === tab);
     b.querySelector("i").textContent = counts[b.dataset.tab];
   });
+  // kolik nových je v právě otevřené záložce (ve swipe jen ty, které jsem ještě nehodnotil)
+  const inTab = filteredBase({ ...getFilters(), age: 0 }).filter(view === "swipe" ? TABS.unrated : TABS[tab]);
+  document.querySelectorAll("#age button").forEach(b => {
+    const days = +b.dataset.age;
+    b.classList.toggle("on", days === age); b.setAttribute("aria-pressed", days === age);
+    if (days) b.querySelector("i").textContent = inTab.filter(l => addedWithin(l, days)).length;
+  });
 }
 function filteredBase(f = getFilters()){
   return listings.filter(l =>
@@ -594,7 +628,8 @@ function filteredBase(f = getFilters()){
     (!f.furn || /ano|částeč/i.test(l.furnished||"")) &&
     (f.unknown || l.fees_status !== "neuvedeno") &&
     (f.hidden || !["ne","skrýt"].includes(l.status)) &&
-    (f.gone || available(l))
+    (f.gone || available(l)) &&
+    addedWithin(l, f.age)
   );
 }
 
@@ -633,7 +668,7 @@ function card(l){
       <div class="pics">${picsHtml(l)}</div>
       <div class="badge"><div class="price">${fmt(l.total)} Kč${l.fees_status==="neuvedeno"?" <small>+ ?</small>":""}</div></div>
       <div class="commb">${commTag(l)}</div>
-      ${available(l)?"":`<div class="goneb">Už není v nabídce</div>`}
+      ${!available(l)?`<div class="goneb">Už není v nabídce</div>`:addedWithin(l,NEW_DAYS)?`<div class="newb">🆕 ${addedText(l)}</div>`:""}
       <div class="npics" ${n>1?"":"hidden"}>📷 ${n}</div>
     </div>
     <div class="body">
@@ -642,7 +677,7 @@ function card(l){
         <div class="sub" title="${esc(l.fees_note)}">${feesLine(l)}</div>
         <div class="sub">🔐 Kauce: <b style="color:var(--ink)">${l.deposit ? fmt(l.deposit)+" Kč" : "neuvedena"}</b>${l.deposit && l.rent ? ` <span>(${(l.deposit/l.rent).toFixed(1).replace(".0","").replace(".",",")}× nájem)</span>` : ""}</div>
       </div>
-      <div class="sub">${available(l) ? "🟢 V nabídce" : "Už není v nabídce"} · naposledy viděno ${seenText(l)}</div>
+      <div class="sub">${available(l) ? "🟢 V nabídce" : "Už není v nabídce"} · přidáno ${addedText(l)} · naposledy viděno ${seenText(l)}</div>
       <div class="tags">
         ${l.balcony?`<span class="tag">🌿 balkon/terasa</span>`:""}
         ${l.furnished?`<span class="tag">🛋️ ${esc(l.furnished)}</span>`:""}
@@ -678,7 +713,7 @@ function render(){
   $("#count").textContent = `${items.length} bytů`;
   updateGoneBtn();
   $("#list").innerHTML = items.length ? ""
-    : `<div class="empty"><b>Zatím nic</b>${listings.length ? "Žádný byt neodpovídá filtrům." : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
+    : `<div class="empty"><b>Zatím nic</b>${listings.length ? (age ? `Za ${age === 7 ? "poslední týden" : "poslední 2 týdny"} tu nic nového není.` : "Žádný byt neodpovídá filtrům.") : "Scraper teprve plní databázi, zkus to za chvíli."}</div>`;
   more();
   if (view === "map") drawMap(items);
   if (view === "swipe") drawDeck();
@@ -734,6 +769,7 @@ function setView(v){
   $("#list").style.display = v==="list" ? "grid" : "none";
   $("#swipe").style.display = v==="swipe" ? "block" : "none";
   $("#tabs").style.display = v==="swipe" ? "none" : "flex";
+  $("#sort").style.display = v==="swipe" ? "none" : "";   // swipe jde vždy od nejnovějších
   document.querySelectorAll("#viewsw button").forEach(b => b.classList.toggle("on", b.dataset.view === v));
   render();
 }
@@ -752,7 +788,7 @@ $("#home").onclick = async () => {
 let deck = [], photo = 0, swHistory = [];
 function swipeItems(){
   // byty podle filtrů, které jsem ještě nehodnotil
-  return filteredBase().filter(l => ![1, -1].includes(reactions[l.id]?.[me]?.vote));
+  return filteredBase().filter(TABS.unrated).sort((a, b) => addedAt(b) - addedAt(a));
 }
 function swCard(l, back){
   const pics = photosOf(l);
@@ -764,7 +800,7 @@ function swCard(l, back){
       <div class="p">${fmt(l.total)} Kč${l.fees_status==="neuvedeno"?" <small style='font-size:14px'>+ ?</small>":""}</div>
       <div class="t">${esc(l.disposition)} · ${l.area_m2||"?"} m² · ${esc(l.locality)}</div>
       <div class="s">${feesLine(l)} · kauce ${l.deposit ? fmt(l.deposit)+" Kč" : "neuvedena"}</div>
-      <div class="tags">${commTag(l)}</div>
+      <div class="tags">${addedWithin(l,NEW_DAYS)?`<span class="tag">🆕 přidáno ${addedText(l)}</span>`:""}${commTag(l)}</div>
     </div>
   </div>`;
 }
@@ -772,7 +808,7 @@ function drawDeck(){
   deck = swipeItems();
   const el = $("#deck");
   if (!deck.length){
-    el.innerHTML = `<div class="empty"><b>Všechno ohodnoceno 🎉</b>Nové byty se objeví, jakmile je scraper najde.</div>`;
+    el.innerHTML = `<div class="empty"><b>Všechno ohodnoceno 🎉</b>${age ? "Starší byty najdeš, když nahoře přepneš na Vše. " : ""}Nové byty se objeví, jakmile je scraper najde.</div>`;
     $("#swHint").textContent = ""; return;
   }
   $("#swHint").textContent = `Zbývá ohodnotit ${deck.length} · doprava = chci, doleva = nechci, ťuknutím listuješ fotky`;
