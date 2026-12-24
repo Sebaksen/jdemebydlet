@@ -1,7 +1,7 @@
 # JDEMEBYDLET.CZ – návod ke zprovoznění
 
 Hlídač pronájmů v Praze (2+1, 3+kk, 3+1, od 60 m², nájem + poplatky max. 31 000 Kč).
-Scraper běží na GitHub Actions každých 15 min a uvnitř běhu kontroluje nejnovější inzeráty zhruba po 5 minutách, data jsou v Supabase a dashboard je na GitHub Pages. Zprávy na WhatsApp přes CallMeBot teď nechodí (služba je od 22. 12. 2026 neodesílá), nové byty jsou vidět na dashboardu pod „Nové“.
+Scraper běží na GitHub Actions každých 15 min a uvnitř běhu kontroluje nejnovější inzeráty zhruba po 5 minutách, data jsou v Supabase a dashboard je na GitHub Pages. Zprávy na WhatsApp přes CallMeBot teď nechodí (bezplatný limit je podle všeho vyčerpaný), nové byty jsou vidět na dashboardu pod „Nové“.
 
 ## Co je kde
 | Soubor | K čemu |
