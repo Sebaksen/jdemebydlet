@@ -1,7 +1,7 @@
 # JDEMEBYDLET.CZ – návod ke zprovoznění
 
 Hlídač pronájmů v Praze (2+1, 3+kk, 3+1, od 60 m², nájem + poplatky max. 31 000 Kč).
-Scraper běží na GitHub Actions každých 15 min a uvnitř běhu kontroluje nejnovější inzeráty zhruba po 5 minutách, data jsou v Supabase, dashboard je na GitHub Pages a nové byty chodí na WhatsApp přes CallMeBot.
+Scraper běží na GitHub Actions každých 15 min a uvnitř běhu kontroluje nejnovější inzeráty zhruba po 5 minutách, data jsou v Supabase a dashboard je na GitHub Pages. Zprávy na WhatsApp přes CallMeBot teď nechodí (bezplatný limit je podle všeho vyčerpaný), nové byty jsou vidět na dashboardu pod „Nové“.
 
 ## Co je kde
 | Soubor | K čemu |
@@ -16,8 +16,13 @@ Scraper běží na GitHub Actions každých 15 min a uvnitř běhu kontroluje ne
 | `scraper/reality.py` | stahování z Reality.cz (HTML, po obvodech Prahy) |
 | `scraper/extract.py` | přesné čtení poplatků, kauce a provize (strukturovaná pole → text po větách) |
 | `tests/test_extract.py` | testy na skutečných textech inzerátů (`python tests/test_extract.py`) |
+| `tests/test_prices.py` | testy slev a změn ceny (`python tests/test_prices.py`) |
+| `tests/dashboard_smoke.cjs` | zkouška dashboardu v prohlížeči s vymyšlenými daty, do databáze nesahá |
+| `.github/workflows/tests.yml` | pustí všechny testy u každého pull requestu a po každé změně v `main` |
 | `.github/workflows/scrape.yml` | spouštění každých 15 minut |
 | `docs/index.html` | dashboard |
+| `docs/vendor/` | knihovny dashboardu (supabase-js, Leaflet) v přesné verzi, ať web nezávisí na cizích serverech |
+| `docs/manifest.webmanifest`, `docs/icons/` | ikona a název po přidání webu na plochu telefonu |
 
 ## 1) Supabase – databáze
 1. Otevři supabase.com → tvůj projekt → **SQL Editor** → **New query**.
@@ -71,7 +76,11 @@ Scraper prochází Sreality, Bezrealitky, UlovDomov, iDNES Reality, Realitymix a
 - **📋 Seznam** – karty s velkými tlačítky ✕ (nechci) a ♥ (chci), u každé vidíš i hlas toho druhého
 - **🔥 Swipe** – byty po jednom jako Tinder: doprava = chci, doleva = nechci, ťuknutí = další fotka, ↺ = vrátit
 - **🗺️ Mapa**
-- Záložky: Všechny / ⭐ Náš výběr (aspoň jeden ♥, nikdo ✕) / 💚 Líbí se oběma / 🆕 Nehodnocené mnou / 👎 Zamítnuté
+- Záložky: Všechny (bez mých 👎) / 💚 Líbí se oběma / 👍 Líbí se mně / 💛 Líbí se tomu druhému / ⏳ Nehodnocené mnou / 💸 Zlevněné / 👎 Zamítnuté
+- „Nové“ (týden, 2 týdny): byty, které přibyly a ještě nemají tvůj hlas
+- Řazení „Nejlepší“: podle vašich hlasů, u každého bytu s důvodem
+- Nad seznamem: co se dnes zalíbilo tomu druhému, nové shody a čas poslední kontroly portálů
+- Na telefonu jde web přidat na plochu (Sdílet → Přidat na plochu) a otevírá se pak jako aplikace
 - „Odkud jsou údaje“ u každé karty ukazuje přesnou větu z inzerátu, ze které se vzaly poplatky, kauce a provize
 
 ## Jak funguje třídění
@@ -90,6 +99,7 @@ Byty, kde nájem + známé poplatky přesáhnou 31 000 Kč, se na WhatsApp nepos
 
 ## Když něco nejde
 - **Scraper hlásí 0 inzerátů nebo HTTP chybu**: Sreality asi změnila API. Pošli log Claudovi.
-- **Dashboard ukazuje „chyba“**: zkontroluj URL a klíč v `docs/index.html`.
+- **Dashboard píše „Nenačetlo se to“**: nejčastěji chybí signál nebo má Supabase výpadek, stačí „Zkusit znovu“. Když to trvá, zkontroluj URL a klíč v `docs/index.html`.
+- **„Naposledy zkontrolováno“ je oranžové**: scraper přes 40 minut nic nezapsal. Podívej se do Actions, jestli běhy naskakují.
 - **Neodešla WhatsApp zpráva**: zkontroluj číslo (formát +420…) a API klíč v Secrets.
 - GitHub po 60 dnech bez změn v repozitáři naplánované běhy vypne a pošle e-mail. Pak stačí v Actions kliknout **Enable workflow**.

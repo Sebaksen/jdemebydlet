@@ -5,9 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>JDEMEBYDLET.CZ</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- ikona a chování po přidání na plochu telefonu -->
+<meta name="theme-color" content="#f3eee5">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="jdemebydlet">
+<!-- knihovny jsou uložené u nás v přesné verzi: web tak nezávisí na cizích serverech ani na tom, co na ně kdo nahraje -->
+<link rel="stylesheet" href="vendor/leaflet-1.9.4.css">
+<script src="vendor/leaflet-1.9.4.js"></script>
+<script src="vendor/supabase-2.121.0.js"></script>
 <script>
   // ====== NASTAVENÍ – vyplň podle návodu ======
   const SUPABASE_URL = "https://zwffzxypfeusrhnrojpv.supabase.co";
@@ -36,7 +43,7 @@
   a{color:var(--acc);text-underline-offset:3px}
 
   /* ---------- hlavička ---------- */
-  header{position:sticky;top:0;z-index:1000;padding:12px 14px 10px;
+  header{position:sticky;top:0;z-index:1000;padding:max(12px,env(safe-area-inset-top)) 14px 10px;
          background:rgba(243,238,229,.82);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);
          border-bottom:1px solid rgba(30,42,36,.07)}
   .wrap{max-width:1240px;margin:0 auto}
@@ -141,7 +148,7 @@
   @media (prefers-reduced-motion:reduce){.age.glow{animation:none;box-shadow:0 0 0 1.5px var(--terra)}}
   .card.leave{opacity:0;transform:scale(.96);transition:opacity .2s,transform .2s}
   #toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1500;display:flex;gap:14px;align-items:center;
-         background:var(--ink);color:#fff;border-radius:999px;padding:10px 18px;font-size:14px;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+         background:var(--ink);color:#fff;border-radius:22px;padding:10px 18px;font-size:14px;width:max-content;max-width:calc(100vw - 24px);box-shadow:0 8px 24px rgba(0,0,0,.25)}
   #toast[hidden]{display:none}
   #toast.match{background:var(--green);font-weight:600;animation:pop .35s ease-out}
   #toast.match.mid{bottom:auto;top:40%;font-size:16px;padding:14px 22px;pointer-events:none}   /* swipe: přes fotku, ne přes tlačítka */
@@ -218,6 +225,10 @@
   #login .brand{font-size:28px;margin-bottom:4px}
   #login input{width:100%;padding:12px 14px;margin:6px 0;border:1px solid var(--line);border-radius:12px;background:#fff}
   #login button{width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:#fff;font-weight:600;margin-top:8px;cursor:pointer}
+  #login button:disabled{opacity:.6}
+  #loginErr{color:var(--red);min-height:1.45em;margin-bottom:0}
+  .empty .btn{margin:14px auto 0;display:block}
+  .empty small{display:block;margin-top:12px;font-size:12px;opacity:.7}
 
   @media (max-width:560px){
     header{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg)}
@@ -235,14 +246,14 @@
 </head>
 <body>
 
-<div id="login">
+<form id="login">
   <h1 class="brand"><span class="dot"></span><span>jdeme<em>bydlet</em></span></h1>
-  <p class="sub">Přihlas se účtem ze Supabase.</p>
-  <input id="em" type="email" placeholder="e-mail" autocomplete="username">
-  <input id="pw" type="password" placeholder="heslo" autocomplete="current-password">
+  <p class="sub">Přihlas se e-mailem a heslem.</p>
+  <input id="em" type="email" placeholder="e-mail" aria-label="e-mail" autocomplete="username" autocapitalize="none" required>
+  <input id="pw" type="password" placeholder="heslo" aria-label="heslo" autocomplete="current-password" required>
   <button id="loginBtn">Přihlásit</button>
-  <p id="loginErr" class="sub"></p>
-</div>
+  <p id="loginErr" class="sub" role="alert"></p>
+</form>
 
 <div id="app" style="display:none">
 <header>
@@ -656,22 +667,43 @@ async function init(){
   updateSliders();
   await load();
 }
-$("#loginBtn").onclick = async () => {
-  const { error } = await sb.auth.signInWithPassword({ email:$("#em").value.trim(), password:$("#pw").value });
-  if (error) { $("#loginErr").textContent = "Nepovedlo se: " + error.message; return; }
-  location.reload();
-};
-$("#pw").addEventListener("keydown", e => { if(e.key==="Enter") $("#loginBtn").click(); });
+// chyba spojení (bez signálu, výpadek databáze) vypadá v každém prohlížeči jinak
+const offlineErr = e => !navigator.onLine || /fetch|network|load failed/i.test(`${e?.name} ${e?.message}`);
+$("#login").addEventListener("submit", async e => {
+  e.preventDefault();
+  const b = $("#loginBtn"); b.disabled = true; b.textContent = "Přihlašuju…"; $("#loginErr").textContent = "";
+  let error;
+  try { ({ error } = await sb.auth.signInWithPassword({ email:$("#em").value.trim(), password:$("#pw").value })); }
+  catch(err){ error = err; }
+  if (!error){ location.reload(); return; }
+  b.disabled = false; b.textContent = "Přihlásit";
+  $("#loginErr").textContent = error.code === "invalid_credentials" || /invalid login/i.test(error.message) ? "Nesedí e-mail nebo heslo."
+    : offlineErr(error) ? "Nejde se připojit. Zkus to za chvíli."
+    : "Nepovedlo se: " + error.message;
+});
 $("#logout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+// přihlášení vypršelo nebo ses odhlásil/a na jiné kartě → rovnou přihlašovací obrazovka místo nesrozumitelné chyby
+sb.auth.onAuthStateChange(ev => { if (ev === "SIGNED_OUT" && me) location.reload(); });
 
 // ---------- data ----------
+// data se nenačetla: poprvé velká hláška s tlačítkem, při obnově jen upozornění a zůstane, co už na obrazovce je
+function loadFailed(error){
+  const why = offlineErr(error) ? "Nejde se připojit. Zkontroluj signál a zkus to znovu." : "Databáze teď neodpovídá. Zkus to za chvíli.";
+  if (listings.length){ $("#count").textContent = `${current.length} bytů`; showToast("Nová data se nenačetla. " + why); return; }
+  $("#count").textContent = "";
+  $("#list").innerHTML = `<div class="empty"><b>Nenačetlo se to</b>${why}<button class="btn primary" id="retryLoad">Zkusit znovu</button><small>${esc(error?.message)}</small></div>`;
+}
+document.addEventListener("click", e => { if (e.target.id === "retryLoad") load(); });
 async function load(){
+  try { await loadData(); } catch(e){ loadFailed(e); }
+}
+async function loadData(){
   $("#count").textContent = "načítám…";
   const cols = "id,source,dup_of,url,title,disposition,area_m2,rent,fees,fees_status,fees_note,total,deposit,deposit_note,commission,commission_amount,commission_note,seller_type,seller_name,locality,lat,lon,balcony,furnished,floor,images,description,first_seen,last_seen,active,status,rent_note:params->>rent_note,portal_rent:params->>portal_rent,price_drop:params->drop";
   let all = [], from = 0;
   while (true){
     const { data, error } = await sb.from("listings").select(cols).order("first_seen",{ascending:false}).range(from, from+999);
-    if (error){ $("#count").textContent = "chyba: "+error.message; return; }
+    if (error) throw error;
     all = all.concat(data); if (data.length < 1000) break; from += 1000;
   }
   // stejný byt z víc portálů → jedna karta s odkazy na všechny
@@ -686,7 +718,7 @@ async function load(){
   while (true){
     const { data, error } = await sb.from("reactions").select("*")
       .order("listing_id").order("user_email").range(from, from+999);
-    if (error){ $("#count").textContent = "chyba hlasů: "+error.message; return; }
+    if (error) throw error;
     rs = rs.concat(data); if (data.length < 1000) break; from += 1000;
   }
   reactions = {};
@@ -1274,8 +1306,9 @@ async function saveReaction(id, patch){
   // posílá se jen to, co se změnilo: rychlý hlas tak nepřepíše poznámku a poznámka nezmění čas hlasu
   const row = { ...patch, listing_id:id, user_email:me };
   if ("vote" in patch) row.updated_at = new Date().toISOString();
-  const { error } = await sb.from("reactions").upsert(row);
-  if (error) { alert("Neuložilo se: "+error.message); return; }
+  let error;
+  try { ({ error } = await sb.from("reactions").upsert(row)); } catch(e){ error = e; }
+  if (error){ showToast(offlineErr(error) ? "Neuložilo se, nejde se připojit. Zkus to znovu." : "Neuložilo se: " + error.message); return; }
   (reactions[id] ||= {})[me] = { vote:null, note:null, ...reactions[id][me], ...row };
   updateTabCounts(); showLikes();
 }
