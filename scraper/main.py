@@ -332,7 +332,13 @@ def build_listing(src, sid, basic, detail, pool=(), saved=None):
 
 def liked_ids():
     """Byty, kterým někdo z nás dal 👍 – u nich na fotkách záleží nejvíc."""
-    return {r["listing_id"] for r in sb("GET", "reactions?select=listing_id&vote=eq.1&limit=1000")}
+    out, offset = set(), 0
+    while True:   # Supabase vrací nejvýš 1 000 řádků na dotaz
+        rows = sb("GET", f"reactions?select=listing_id&vote=eq.1&order=listing_id,user_email&limit=1000&offset={offset}")
+        out.update(r["listing_id"] for r in rows)
+        if len(rows) < 1000:
+            return out
+        offset += 1000
 
 
 def photo_gone(url):

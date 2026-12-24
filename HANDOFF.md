@@ -1,5 +1,7 @@
 # JDEMEBYDLET.CZ – handoff (stav k 11. 12. 2026)
 
+> **Starší snímek.** Popisuje stav z 11. 12. 2026 a od té doby se hodně změnilo (záložky, fotky, slevy, řazení, notifikace). Aktuální popis je v `README.md` a v kódu.
+
 Předávací dokument pro nový Claude účet. Do nového projektu ho vlož jako dokument a nastav **Instrukce projektu** z oddílu 1. Zbytek je kontext pro Clauda.
 
 ---
