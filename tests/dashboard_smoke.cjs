@@ -85,6 +85,10 @@ const check = (name, ok) => { console.log(`${ok ? "OK" : "XX"} ${name}`); if (!o
   check("neuložený hlas: upozornění a hlas se nezapočítá",
     /Neuložilo se/.test(await t.page.textContent("#toast span")) && (await t.page.locator(".card .vote.down.on").count()) === 0);
   mode.save = "ok";
+  await t.page.click("#newBtn");
+  check("„Nové“ zapne nové byty a ukáže volbu období", (await t.page.isVisible("#age")) && (await t.page.locator(".card").count()) === LISTINGS.length - 1);
+  await t.page.click("#newBtn");
+  check("druhé ťuknutí „Nové“ vypne", (await t.page.isHidden("#age")) && (await t.page.locator(".card").count()) === LISTINGS.length);
   await t.page.click('[data-view="map"]');
   await t.page.waitForSelector("#map .leaflet-interactive");
   check("mapa ukáže byty", (await t.page.locator("#map .leaflet-interactive").count()) === LISTINGS.length);

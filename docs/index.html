@@ -137,15 +137,16 @@
   .seg{display:flex;background:#f0ebe2;border-radius:12px;padding:3px;gap:2px;overflow-x:auto}
   .seg button{flex:1;border:0;background:transparent;border-radius:9px;padding:7px 6px;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;color:#4a4f4c}
   .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
-  .age{flex:1 1 0;min-width:0;max-width:340px;background:#e9e2d6;border-radius:999px;scrollbar-width:none}
-  .age button{flex:1 0 auto;font-size:13.5px;padding:7px 5px;border-radius:999px}
-  .agel{align-self:center;padding:0 2px 0 9px;font-size:12.5px;font-weight:600;color:var(--mute)}
-  /* čekají nové byty → svítí, dokud je neohodnotím */
-  .age.glow{background:var(--terra-soft);animation:glow 2.4s ease-in-out infinite}
-  .age.glow .agel{color:var(--terra)}
-  .age.glow button.has i{background:var(--terra);color:#fff;opacity:1;border-radius:99px;padding:1px 5px}
-  @keyframes glow{0%,100%{box-shadow:0 0 0 1.5px var(--terra)}50%{box-shadow:0 0 0 1.5px var(--terra),0 0 12px 2px rgba(196,100,58,.55)}}
-  @media (prefers-reduced-motion:reduce){.age.glow{animation:none;box-shadow:0 0 0 1.5px var(--terra)}}
+  .age{background:#e9e2d6;border-radius:999px}
+  .age[hidden]{display:none}
+  .age button{font-size:13.5px;padding:6px 11px;border-radius:999px}
+  .newbtn i{font-style:normal;font-size:12px;margin-left:6px;opacity:.7}
+  .newbtn.on{background:var(--terra);border-color:var(--terra)}
+  /* čekají nové byty → svítí, dokud je neotevřu nebo neohodnotím */
+  .newbtn.glow{background:var(--terra-soft);border-color:var(--terra);color:var(--terra);font-weight:600;animation:glow 2.4s ease-in-out infinite}
+  .newbtn.glow i{background:var(--terra);color:#fff;opacity:1;border-radius:99px;padding:1px 6px}
+  @keyframes glow{0%,100%{box-shadow:0 0 0 0 rgba(196,100,58,0)}50%{box-shadow:0 0 12px 2px rgba(196,100,58,.55)}}
+  @media (prefers-reduced-motion:reduce){.newbtn.glow{animation:none}}
   .card.leave{opacity:0;transform:scale(.96);transition:opacity .2s,transform .2s}
   #toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1500;display:flex;gap:14px;align-items:center;
          background:var(--ink);color:#fff;border-radius:22px;padding:10px 18px;font-size:14px;width:max-content;max-width:calc(100vw - 24px);box-shadow:0 8px 24px rgba(0,0,0,.25)}
@@ -236,8 +237,9 @@
     .brand{font-size:19px}
     #sort{font-size:13px;padding:8px 24px 8px 12px;background-position:right 10px center}
     #sort{max-width:118px}
-    .agel{padding-left:7px;font-size:12px}
-    .age button{font-size:13px;padding:7px 4px}
+    .newbtn{padding:8px 11px;font-size:13px}
+    .newbtn i{margin-left:4px}
+    .age button{font-size:13px;padding:7px}
     #list{grid-template-columns:1fr;gap:14px}
     main{padding:12px 10px 60px}
     #filters.open{grid-template-columns:1fr}
@@ -279,11 +281,10 @@
       <option value="disp">Dispozice</option>
       <option value="ppm">Kč/m² ↑</option>
     </select>
-    <div class="seg age" id="age" role="group" aria-label="Nové byty, které jsi ještě nehodnotil/a">
-      <button data-age="0" hidden>Vše</button>
-      <span class="agel">Nové</span>
-      <button data-age="7" title="Přibyly za poslední týden a ještě nemají tvůj hlas">týden<i></i></button>
-      <button data-age="14" title="Přibyly za poslední 2 týdny a ještě nemají tvůj hlas">2 týdny<i></i></button>
+    <button class="btn newbtn" id="newBtn" aria-pressed="false" title="Nové byty, které ještě nemají tvůj hlas">Nové<i></i></button>
+    <div class="seg age" id="age" role="group" aria-label="Za jak dlouho" hidden>
+      <button data-age="7">týden</button>
+      <button data-age="14">2 týdny</button>
     </div>
   </div>
   <div class="tabs" id="tabs">
@@ -415,11 +416,13 @@ function dropLine(l){
   return `<div class="sub"><span class="was">${dropBadge(l)}</span>${was} · ${new Date(d.at).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" }).replace(" ", "\u00a0")}${secondChance(l) ? "<br>Dal/a jsi mu 👎 ještě za starou cenu. Pořád ne?" : ""}</div>`;
 }
 // „Nové“: byty přidané za posledních `age` dní, které jsem ještě nehodnotil. 0 = vypnuto, platí záložky.
-let age = 0;
+let age = 0, period = localStorage.getItem("jdb-period") === "14" ? 14 : 7;   // period = naposledy zvolené období
 const inView = l => (age ? TABS.unrated : TABS[tab] || TABS.all)(l);
 document.addEventListener("click", e => {
-  const b = e.target.closest("#age button"); if (!b) return;
-  age = +b.dataset.age; photo = 0;
+  const b = e.target.closest("#age button, #newBtn"); if (!b) return;
+  if (b.dataset.age){ age = period = +b.dataset.age; localStorage.setItem("jdb-period", period); }
+  else age = age ? 0 : period;   // „Nové“ zapíná a vypíná, po vypnutí platí zase záložka
+  photo = 0;
   render();
 });
 // věta nad seznamem: kolik bytů opravdu přibylo a proč některé nejsou vidět
@@ -748,7 +751,7 @@ function restoreFilters(s){
   if (s.maxTotal) $("#maxTotal").value = Math.min(s.maxTotal, MAX_TOTAL);
   if (s.minArea) $("#minArea").value = Math.max(s.minArea, MIN_AREA);
   ["balcony:fBalcony","furn:fFurn","unknown:fUnknown","hidden:fHidden"].forEach(p=>{const[k,id]=p.split(":"); if(k in s) $("#"+id).checked=s[k];});
-  if ([7, 14].includes(s.age)) age = s.age;
+  if ([7, 14].includes(s.age)) age = period = s.age;
   if (s.sort) $("#sort").value = s.sort;
 }
 
@@ -819,15 +822,15 @@ function updateTabCounts(){
     b.querySelector("i").textContent = counts[b.dataset.tab];
   });
   // kolik nových na mě ještě čeká
-  const waiting = base.filter(TABS.unrated);
+  const n = base.filter(l => TABS.unrated(l) && addedWithin(l, period)).length, btn = $("#newBtn");
+  btn.querySelector("i").textContent = n;
+  btn.classList.toggle("on", !!age); btn.setAttribute("aria-pressed", !!age);
+  btn.classList.toggle("glow", !age && n > 0);
+  $("#age").hidden = !age;
   document.querySelectorAll("#age button").forEach(b => {
-    const days = +b.dataset.age;
-    b.classList.toggle("on", days === age); b.setAttribute("aria-pressed", days === age);
-    if (!days) return;
-    const n = waiting.filter(l => addedWithin(l, days)).length;
-    b.querySelector("i").textContent = n; b.classList.toggle("has", days === NEW_DAYS && n > 0);
+    const on = +b.dataset.age === age;
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
   });
-  $("#age").classList.toggle("glow", waiting.some(l => addedWithin(l, NEW_DAYS)));
 }
 function filteredBase(f = getFilters()){
   return listings.filter(l =>
@@ -1114,7 +1117,6 @@ function setView(v){
   $("#list").style.display = v==="list" ? "grid" : "none";
   $("#swipe").style.display = v==="swipe" ? "block" : "none";
   $("#tabs").style.display = v==="swipe" ? "none" : "flex";
-  $("#age [data-age='0']").hidden = v!=="swipe";   // jinde se z Nových odchází ťuknutím na záložku
   $("#sort").style.display = v==="swipe" ? "none" : "";   // swipe jde vždy od nejnovějších
   document.querySelectorAll("#viewsw button").forEach(b => b.classList.toggle("on", b.dataset.view === v));
   render();
@@ -1154,7 +1156,7 @@ function drawDeck(){
   deck = swipeItems();
   const el = $("#deck");
   if (!deck.length){
-    el.innerHTML = `<div class="empty"><b>Všechno ohodnoceno 🎉</b>${age ? "Starší byty najdeš, když nahoře přepneš na Vše. " : ""}Nové byty se objeví, jakmile je scraper najde.</div>`;
+    el.innerHTML = `<div class="empty"><b>Všechno ohodnoceno 🎉</b>${age ? "Starší byty najdeš, když nahoře vypneš Nové. " : ""}Nové byty se objeví, jakmile je scraper najde.</div>`;
     $("#swHint").textContent = ""; return;
   }
   $("#swHint").textContent = `Zbývá ohodnotit ${deck.length} · doprava = chci, doleva = nechci, ťuknutím listuješ fotky`;
